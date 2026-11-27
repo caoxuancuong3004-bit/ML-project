@@ -1,0 +1,22 @@
+# Core
+numpy>=1.26
+pandas>=2.1
+scikit-learn>=1.4
+scipy>=1.11
+pyyaml>=6.0
+tqdm>=4.66
+
+# Data (Phúc)
+datasketch>=1.6          # MinHash LSH for near-dedup (D06)
+
+# Features (Cường)
+tldextract>=5.1          # URL features (M01)
+rapidfuzz>=3.6           # edit distance to official domains (M01)
+py_vncorenlp>=0.1.4      # word segmentation, needs Java (M02)
+
+# Models (Cường)
+torch>=2.2
+transformers>=4.40
+
+# Eval / reporting (Kiên)
+matplotlib>=3.8

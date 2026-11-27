@@ -1,0 +1,1 @@
+date,who,git_hash,model,config,split,fold,seed,val_macro_f1,test_macro_f1,notes

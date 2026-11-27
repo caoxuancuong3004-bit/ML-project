@@ -1,0 +1,16 @@
+[project]
+name = "scam-vn"
+version = "0.0.1"
+description = "Detecting and categorizing Vietnamese scam messages (MV-PhoBERT)"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]

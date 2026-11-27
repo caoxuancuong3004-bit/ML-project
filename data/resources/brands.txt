@@ -1,0 +1,3 @@
+# Brand names to detect inside non-official domains, e.g. vietcombank
+# One entry per line. Lines starting with # are ignored.
+# Owner: Cường (M01)

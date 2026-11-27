@@ -1,0 +1,5 @@
+# Ablation: remove one component.
+base: ../mvphobert.yaml
+name: mvphobert_no_url
+model:
+  branches: [ctx, char]

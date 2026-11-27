@@ -1,0 +1,3 @@
+# Known URL shorteners, e.g. bit.ly
+# One entry per line. Lines starting with # are ignored.
+# Owner: Cường (M01)

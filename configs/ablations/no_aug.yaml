@@ -1,0 +1,5 @@
+# Ablation: no augmentation.
+base: ../mvphobert.yaml
+name: mvphobert_no_aug
+augment:
+  enabled: false

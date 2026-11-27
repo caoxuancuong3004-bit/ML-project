@@ -1,0 +1,3 @@
+# Suspicious TLDs, e.g. top
+# One entry per line. Lines starting with # are ignored.
+# Owner: Cường (M01)

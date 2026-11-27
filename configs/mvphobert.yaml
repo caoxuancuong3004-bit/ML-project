@@ -1,0 +1,33 @@
+# MV-PhoBERT (full model). Values from D3 §3.3 / §4.4. Owner: Cường (M05).
+name: mvphobert
+model:
+  branches: [ctx, char, url]
+  type_head: true
+  pretrained: vinai/phobert-base
+  max_subwords: 256
+  char: {emb: 32, widths: [2, 3, 4, 5], filters: 64, max_chars: 400}
+  url: {in_dim: 12, out_dim: 32}
+  fusion_dim: 256
+  dropout: 0.1
+  branch_dropout: 0.1
+loss:
+  lambda_type: 1.0          # search {0.5, 1, 2} on fold 0, then fix
+  class_weights: true
+train:
+  optimizer: adamw
+  lr_pretrained: 2.0e-5
+  lr_new: 1.0e-3
+  weight_decay: 0.01
+  batch_size: 16
+  max_epochs: 5
+  warmup_ratio: 0.1
+  fp16: true
+  early_stopping_metric: val_macro_f1
+  seed: 42
+augment:
+  enabled: true
+  p_strip_diacritics: 0.5
+  p_obfuscate: 0.3
+eval:
+  max_fpr: 0.01
+  testsets: [clean, nodiac, obf, homoglyph, homoglyph_mapped]
