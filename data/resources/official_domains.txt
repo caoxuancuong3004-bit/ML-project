@@ -1,0 +1,3 @@
+# Official domains allow-list (banks, delivery, telecom, government), e.g. vietcombank.com.vn
+# One entry per line. Lines starting with # are ignored.
+# Owner: Cường (M01)

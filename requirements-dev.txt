@@ -1,0 +1,12 @@
+# Light install for CI and quick local checks (no torch / Java).
+numpy>=1.26
+pandas>=2.1
+scikit-learn>=1.4
+scipy>=1.11
+pyyaml>=6.0
+tqdm>=4.66
+datasketch>=1.6
+tldextract>=5.1
+rapidfuzz>=3.6
+pytest>=8.0
+ruff>=0.4

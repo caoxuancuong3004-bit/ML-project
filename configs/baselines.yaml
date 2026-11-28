@@ -1,0 +1,18 @@
+# Classical baselines (D3 §4.3). Owner: Kiên (E03, E04).
+seed: 42
+tfidf:
+  sublinear_tf: true
+  class_weight: balanced
+  views:
+    word: {analyzer: word, ngram_range: [1, 2]}
+    char: {analyzer: char_wb, ngram_range: [2, 5]}
+models: [nb, lr, svm]
+runs:
+  - {name: rules}
+  - {name: nb_word, view: word, model: nb}
+  - {name: lr_char, view: char, model: lr}
+  - {name: svm_char, view: char, model: svm}
+  - {name: svm_char_url, view: char, model: svm, url_features: true}
+eval:
+  max_fpr: 0.01
+  testsets: [clean, nodiac, obf, homoglyph, homoglyph_mapped]

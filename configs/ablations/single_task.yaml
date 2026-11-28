@@ -1,0 +1,5 @@
+# Ablation: single-task (no type head).
+base: ../mvphobert.yaml
+name: mvphobert_single_task
+model:
+  type_head: false

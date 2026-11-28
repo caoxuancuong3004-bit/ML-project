@@ -1,0 +1,3 @@
+# Scam keywords for the rules baseline. FROZEN once results are reported.
+# One entry per line. Lines starting with # are ignored.
+# Owner: Kiên (E03)

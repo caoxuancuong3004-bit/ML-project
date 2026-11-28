@@ -1,0 +1,7 @@
+# PhoBERT-alone baseline (setup of Tran et al. 2026). Same code path as MV-PhoBERT.
+base: mvphobert.yaml
+name: phobert_only
+model:
+  branches: [ctx]
+  type_head: false
+  branch_dropout: 0.0
