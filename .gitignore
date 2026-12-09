@@ -1,7 +1,9 @@
 # --- Data & PII: NEVER commit. Shared via restricted Google Drive. ---
-data/*
+data/**
+!data/**/
 !data/README.md
-!data/resources/
+!data/**/.gitkeep
+!data/resources/**
 annotation/*.csv
 annotation/private/
 
