@@ -1,6 +1,6 @@
 # data/
 
-Everything here except this README and `resources/` is **git-ignored**. Data and annotation
+Everything here except this README, `resources/` and the empty `.gitkeep` placeholders is **git-ignored**. Data and annotation
 CSVs live in the team's **restricted Google Drive** folder. Never commit raw messages, PII,
 screenshots or consent records.
 
