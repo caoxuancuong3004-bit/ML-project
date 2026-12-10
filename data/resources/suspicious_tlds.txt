@@ -1,3 +1,47 @@
 # Suspicious TLDs, e.g. top
 # One entry per line. Lines starting with # are ignored.
 # Owner: Cường (M01)
+top
+xyz
+icu
+cc
+vip
+shop
+club
+online
+site
+live
+buzz
+cyou
+rest
+monster
+cfd
+sbs
+click
+link
+work
+fun
+space
+win
+bid
+loan
+tk
+ml
+ga
+cf
+gq
+pw
+ws
+store
+info
+biz
+life
+today
+best
+lol
+quest
+bond
+help
+support
+asia
+pro
