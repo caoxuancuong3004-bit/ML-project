@@ -39,15 +39,26 @@ SUB_SOURCES: tuple[str, ...] = (
     "community",
 )
 
-# PII mask tags (copy the exact set used by Tran et al. 2026; extend only via PR).
-MASK_TAGS: tuple[str, ...] = (
-    "[PHONE]",
+# Tags that can appear in message text. Never perturb or split them.
+# PII tags: those used in the public data (Tran et al. 2026: [NUMBER] covers phones, accounts,
+# ID cards and order numbers) plus a few reserved ones. New tags only via PR.
+PII_TAGS: tuple[str, ...] = (
+    "[NAME]",
+    "[NUMBER]",
     "[MONEY]",
+    "[DATE]",
+    "[TIME]",
+    "[POINT]",
+    "[EMAIL]",
+    # reserved / used in tests; the public data does not use them
+    "[PHONE]",
+    "[BANK_ACC]",
     "[ACCOUNT]",
     "[OTP]",
-    "[NAME]",
-    "[DATE]",
 )
+# Sender-header markers kept from the public data ([QC] = advertisement, [TB] = notice).
+MARKER_TAGS: tuple[str, ...] = ("[QC]", "[TB]")
+MASK_TAGS: tuple[str, ...] = PII_TAGS + MARKER_TAGS
 
 # ---------------------------------------------------------- record fields ----
 RECORD_FIELDS: dict[str, str] = {
@@ -65,6 +76,10 @@ RECORD_FIELDS: dict[str, str] = {
     "has_diacritics": "bool",
     "has_url": "bool",
     "dup_cluster": "int: near-duplicate cluster id",
+    "dup_size": "int: number of messages merged into this cluster (1 = unique)",
+    "orig_id": "str | None: id in the original source (e.g. Tran et al. message_id)",
+    "orig_date": "str | None: entry date given by the source (YYYY-MM-DD)",
+    "version": "str: dataset version, e.g. v0",
 }
 REQUIRED_FIELDS: tuple[str, ...] = ("id", "text", "label", "y", "scam_type", "source")
 
@@ -88,8 +103,11 @@ RUNS_COLUMNS: tuple[str, ...] = (
 )
 
 
-def validate_record(rec: dict[str, Any]) -> list[str]:
-    """Return a list of problems with one dataset record (empty list = valid)."""
+def validate_record(rec: dict[str, Any], require_type: bool = True) -> list[str]:
+    """Return a list of problems with one dataset record (empty list = valid).
+
+    `require_type=False` allows scams without a type (dataset v0: public scams not re-checked yet).
+    """
     errs: list[str] = []
     for f in REQUIRED_FIELDS:
         if f not in rec:
@@ -101,7 +119,9 @@ def validate_record(rec: dict[str, Any]) -> list[str]:
     if rec["y"] != int(rec["label"] == POSITIVE_LABEL):
         errs.append("y does not match label")
     if rec["label"] == POSITIVE_LABEL:
-        if rec["scam_type"] not in SCAM_TYPES:
+        if rec["scam_type"] is None and not require_type:
+            pass
+        elif rec["scam_type"] not in SCAM_TYPES:
             errs.append(f"scam needs a valid scam_type, got {rec['scam_type']!r}")
     elif rec["scam_type"] is not None:
         errs.append("scam_type must be None for non-scam")

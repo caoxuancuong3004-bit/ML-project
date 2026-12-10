@@ -4,6 +4,7 @@ data/**
 !data/README.md
 !data/**/.gitkeep
 !data/resources/**
+!data/raw/sources.csv
 annotation/*.csv
 annotation/private/
 

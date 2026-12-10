@@ -1,0 +1,8 @@
+source_id,name,sub_source,kind,url,license_or_terms,access,planned_n,status,notes
+PUB,"Tran et al. 2026, Vietnamese quality-assured SMS scam dataset (full_dataset.csv)",public_tran2026,public dataset,https://github.com/trannguyenthaituan251209/vietnamese_sms_dataset,CC BY 4.0,downloaded 2026-12-10,2991,verified,"cols message_id,date,message,label; PII masked as [NUMBER] [MONEY] [TIME] [DATE] [NAME] [POINT]; [QC]/[TB] are sender headers; do not use its train/test files (they share 47 messages)"
+PHISHVN,"Vu 2026, PhishVN time-stamped Vietnamese URL phishing dataset v4",,URL dataset (URL branch pre-training),https://doi.org/10.17632/b97hxbxtpd.4,check licence on Mendeley page,not downloaded,0,to verify,"nice-to-have N2; skip blocklist tier; drop domains seen in our messages"
+OWN,Team members' own phones,phone_own,new messages,,own data,manual,60,collecting,"see annotation/consent.md"
+VOL,Consenting volunteers' phones,phone_volunteer,new messages,,consent form (annotation/consent.md §5),manual,90,collecting,"one consent_id per volunteer"
+AF,"Anti-fraud pages (e.g. chongluadao.vn, tinnhiemmang.vn, Facebook anti-scam groups)",antifraud_page,new messages (published scam screenshots),,published warnings; transcribe the scam text only and cite the page,manual,90,to verify,"record exact page URL per message in collection_sheet.source_url"
+OFF,"Official warnings: banks and government (bank websites/apps, Bộ Công an, Cục An toàn thông tin)",bank_warning|gov_warning,new messages (quoted scams),,published warnings; cite the page,manual,40,to verify,"label the quoted scam, not the warning (guidelines rule 6)"
+NEWS,News and community posts,news|community,new messages (quoted scams),,published articles; cite the page,manual,20,to verify,
