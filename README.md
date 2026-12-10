@@ -7,8 +7,10 @@ comparing rules / TF-IDF / PhoBERT with **MV-PhoBERT** (PhoBERT + char-CNN + URL
 clean, diacritic-free, obfuscated, homoglyph and cross-source test sets.
 Full plan: [D4.md](D4.md).
 
-> **Status:** project skeleton only. Every module under `src/` is a stub that raises
-> `NotImplementedError("<task id>")`. Shared contracts in `src/common/` are implemented.
+> **Status:** shared contracts (`src/common/`) and the model track **M01–M09** (Cường) are
+> implemented and tested. Data (D*) and eval/perturbation (E*) modules are still stubs that raise
+> `NotImplementedError("<task id>")`; the trainer falls back gracefully until they land
+> (augmentation ops are skipped with a warning, θ uses a local copy of the 1%-FPR rule).
 
 ## Setup
 
@@ -65,6 +67,32 @@ Labels: `legitimate, promo, scam` (y = 1 only for scam). Scam types:
 | Phúc | D01 `data/raw/sources.csv` · D03 `annotation/consent.md` · D04 `annotation/guidelines_v1.md` · D05 `src/data/merge.py`, `mask_pii.py` · D06 `dedup.py`, `make_splits.py` · D07 `messages.jsonl`, `cv5.json` · D10 `annotation/kappa.py` · D13 `src/data/stats.py` |
 | Cường | M01 `src/features/url_features.py`, `data/resources/official_domains.txt` · M02 `segment.py` · M03/M04 `src/models/` · M05 `src/train.py`, `configs/` · M06 `tests/test_url_features.py` |
 | Kiên | E01 `src/eval/` · E02 `src/perturb/` · E03/E04 `src/baselines/`, `configs/baselines.yaml` · E06 `make_testsets.py` · E07/E09 `results/` · E10 `to_latex.py` |
+
+## Model track (Cường, M01–M09)
+
+| Task | File | What |
+|---|---|---|
+| M01 | `src/features/url_features.py`, `data/resources/*.txt` | 12-d URL vector `u`, scheme-less URL extraction, refang, `UrlScaler` (train-fold stats) |
+| M02 | `src/features/segment.py` | `[PHONE]→PHONETAG`, VnCoreNLP segmentation (or `none` backend), on-disk cache |
+| M03 | `src/models/char_cnn.py` | `CharVocab` (train fold only, unseen→`<unk>`), masked max-pool Char-CNN → 256-d |
+| M04 | `src/models/mvphobert.py` | `MVPhoBERT` with `branches`/`type_head` switches, branch dropout, `mv_loss`, 2 LR groups |
+| M05 | `src/train.py`, `configs/` | config `base:` inheritance + `--set` overrides, AdamW, warm-up, fp16, class weights, aug, early stop |
+| M06 | `tests/test_url_features.py` | hand-written URL cases (official, look-alike, shortener, defanged, IP/@, no URL) |
+| M07 | `src/train.py` | θ on val (1% FPR), prediction CSVs for every test set, `results/runs.csv` line, optional checkpoint |
+| M08 | `src/sanity.py` | §6.3 checks: overfit 32, PUB-binary ≈ 96%, URL-only > chance, seed determinism |
+| M09 | `src/lambda_search.py` | λ ∈ {0.5, 1, 2} on fold 0 (val only), optional write-back into the config |
+
+```bash
+python -m src.features.segment --in data/processed/messages.jsonl --name messages   # pre-segment once
+python -m src.features.segment --in data/testsets/nodiac.jsonl --name nodiac        # ... and each test set
+python -m src.sanity --config configs/mvphobert.yaml                                # before the grid
+python -m src.lambda_search --config configs/mvphobert.yaml --write-config          # fold 0 only
+python -m src.train --config configs/mvphobert.yaml --split cv5 --fold all
+python -m src.train --config configs/ablations/no_char.yaml --fold 0 --set train.max_epochs=3
+```
+
+Tests use `model.pretrained: tiny` (small random RoBERTa + hashing tokenizer) and the
+`segment_backend: none` path, so they run on CPU without downloads or Java.
 
 ## Working rules
 

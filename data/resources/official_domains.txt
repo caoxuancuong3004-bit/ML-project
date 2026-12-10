@@ -1,3 +1,81 @@
 # Official domains allow-list (banks, delivery, telecom, government), e.g. vietcombank.com.vn
 # One entry per line. Lines starting with # are ignored.
+# A host matches if it equals an entry or ends with "." + entry.
 # Owner: Cường (M01)
+
+# --- banks ---
+vietcombank.com.vn
+vietinbank.vn
+bidv.com.vn
+agribank.com.vn
+techcombank.com.vn
+techcombank.com
+mbbank.com.vn
+vpbank.com.vn
+acb.com.vn
+sacombank.com.vn
+tpb.vn
+hdbank.com.vn
+vib.com.vn
+shb.com.vn
+ocb.com.vn
+msb.com.vn
+seabank.com.vn
+eximbank.com.vn
+scb.com.vn
+lpbank.com.vn
+namabank.com.vn
+abbank.vn
+baovietbank.vn
+pvcombank.com.vn
+vietabank.com.vn
+kienlongbank.com
+bacabank.com.vn
+ncb-bank.vn
+vietbank.com.vn
+cake.vn
+timo.vn
+shinhan.com.vn
+hsbc.com.vn
+uob.com.vn
+sbv.gov.vn
+
+# --- e-wallets / payments ---
+momo.vn
+zalopay.vn
+vnpay.vn
+shopeepay.vn
+viettelmoney.vn
+vnptmoney.vn
+napas.com.vn
+
+# --- delivery / e-commerce ---
+ghn.vn
+ghtk.vn
+vnpost.vn
+viettelpost.com.vn
+jtexpress.vn
+ninjavan.co
+ahamove.com
+shopee.vn
+lazada.vn
+tiki.vn
+sendo.vn
+
+# --- telecom / utilities ---
+viettel.vn
+vietteltelecom.vn
+vinaphone.com.vn
+mobifone.vn
+vnpt.vn
+vietnamobile.com.vn
+itel.vn
+fpt.vn
+fpt.com.vn
+evn.com.vn
+
+# --- government (any *.gov.vn is official) ---
+gov.vn
+chinhphu.vn
+tinnhiemmang.vn
+khonggianmang.vn

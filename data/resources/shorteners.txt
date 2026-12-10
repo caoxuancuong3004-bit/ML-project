@@ -1,3 +1,26 @@
 # Known URL shorteners, e.g. bit.ly
 # One entry per line. Lines starting with # are ignored.
 # Owner: Cường (M01)
+bit.ly
+bitly.com
+tinyurl.com
+rb.gy
+t.co
+goo.gl
+forms.gle
+ow.ly
+is.gd
+v.gd
+cutt.ly
+cutt.us
+shorturl.at
+tiny.cc
+s.id
+t.ly
+rebrand.ly
+buff.ly
+shorte.st
+adf.ly
+bom.so
+bom.to
+short.gy

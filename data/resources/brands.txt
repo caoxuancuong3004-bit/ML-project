@@ -1,3 +1,39 @@
 # Brand names to detect inside non-official domains, e.g. vietcombank
 # One entry per line. Lines starting with # are ignored.
+# Matched as substrings of the host with "-" and "." removed, so keep entries >= 4 chars.
 # Owner: Cường (M01)
+vietcombank
+vietinbank
+bidv
+agribank
+techcombank
+mbbank
+vpbank
+sacombank
+tpbank
+hdbank
+shinhan
+seabank
+eximbank
+lienviet
+lpbank
+pvcombank
+momo
+zalopay
+vnpay
+shopee
+lazada
+viettel
+vinaphone
+mobifone
+vnpt
+vnpost
+ghtk
+jtexpress
+ninjavan
+dichvucong
+chinhphu
+bocongan
+vneid
+baohiemxahoi
+napas

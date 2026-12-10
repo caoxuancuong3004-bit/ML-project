@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+OPTIONAL_DEPS = {"torch", "transformers"}
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = sorted(
     ".".join(p.relative_to(ROOT).with_suffix("").parts)
@@ -16,7 +17,12 @@ MODULES = sorted(
 
 @pytest.mark.parametrize("mod", MODULES)
 def test_imports(mod):
-    importlib.import_module(mod)
+    try:
+        importlib.import_module(mod)
+    except ModuleNotFoundError as e:  # model code needs torch; CI light install may lack it
+        if e.name in OPTIONAL_DEPS:
+            pytest.skip(f"{mod} needs {e.name}")
+        raise
 
 
 @pytest.mark.parametrize("cfg", sorted((ROOT / "configs").rglob("*.yaml")), ids=lambda p: p.name)
