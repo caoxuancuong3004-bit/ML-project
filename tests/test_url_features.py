@@ -79,6 +79,25 @@ def test_mask_tags_are_not_urls():
     assert extract_urls("Gọi [PHONE] hoặc chuyển [MONEY] vào [ACCOUNT]") == []
 
 
+@pytest.mark.parametrize("text", ["Vào http://[NAME].vn/login", "https://[PHONE]", "http://["])
+def test_mask_tag_inside_url_does_not_crash(text):
+    url_features(text)
+
+
+def test_mask_tag_in_path_is_kept():
+    assert extract_urls("xem https://abc.vn/[OTP].") == ["https://abc.vn/[OTP]"]
+    assert extract_urls("(xem abc.vn/x)") == ["abc.vn/x"]
+
+
+def test_ipv6_host():
+    assert feats("http://[2001:db8::1]:80/a")["ip_or_at"] == 1
+
+
+def test_email_is_not_a_url():
+    assert extract_urls("lh nguyen.van.me@gmail.com hoặc a@vietcombank.com.vn") == []
+    assert extract_urls("tiktok.com/@shop") == ["tiktok.com/@shop"]
+
+
 def test_scaler_uses_train_stats_only():
     tr = np.array([url_features("abc.xyz"), url_features("không có link")])
     s = UrlScaler().fit(tr)

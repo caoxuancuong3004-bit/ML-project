@@ -84,6 +84,7 @@ Labels: `legitimate, promo, scam` (y = 1 only for scam). Scam types:
 
 ```bash
 python -m src.features.segment --in data/processed/messages.jsonl --name messages   # pre-segment once
+python -m src.features.segment --in data/testsets/nodiac.jsonl --name nodiac        # ... and each test set
 python -m src.sanity --config configs/mvphobert.yaml                                # before the grid
 python -m src.lambda_search --config configs/mvphobert.yaml --write-config          # fold 0 only
 python -m src.train --config configs/mvphobert.yaml --split cv5 --fold all

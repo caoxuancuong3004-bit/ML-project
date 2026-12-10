@@ -27,7 +27,6 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from src.common.io import read_lines
 from src.common.paths import RESOURCES
@@ -53,11 +52,13 @@ _WWW_URL = re.compile(r"(?<![\w.@/-])www\.[^\s<>\"']+", re.I)
 _BARE_URL = re.compile(
     r"(?<![\w.@/-])"
     r"((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})"
-    r"(?![\w-])(?::\d{1,5})?(?:/[^\s<>\"']*)?",
+    r"(?![\w-])(?![\w.+-]*@)"  # not the local part of an e-mail (nguyen.van.me@gmail.com)
+    r"(?::\d{1,5})?(?:/[^\s<>\"']*)?",
     re.I,
 )
 _IP_URL = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?(?:/[^\s<>\"']*)?(?![\w.])")
 _TRAILING = ".,;:!?)]}>\"'…"
+_OPENING = {")": "(", "]": "[", "}": "{"}
 
 
 def refang(text: str) -> str:
@@ -76,6 +77,9 @@ def _tld_extractor():
 
 def _strip_trailing(u: str) -> str:
     while u and u[-1] in _TRAILING:
+        opening = _OPENING.get(u[-1])
+        if opening and u.count(opening) >= u.count(u[-1]):
+            break  # balanced bracket belongs to the URL, e.g. abc.vn/[OTP]
         u = u[:-1]
     return u
 
@@ -144,16 +148,19 @@ def _is_ip(host: str) -> bool:
 
 
 def _host(url: str) -> tuple[str, bool]:
-    """(lower-cased host without port/userinfo, whether '@' appears in the authority)."""
-    if not re.match(r"^[a-z][a-z0-9+.-]*://", url, re.I):
-        url = "http://" + url
-    netloc = urlsplit(url).netloc
+    """(lower-cased host without port/userinfo, whether '@' appears in the authority).
+
+    Parsed by hand: urllib raises ValueError on masked hosts such as `http://[NAME].vn`.
+    """
+    rest = re.sub(r"^[a-z][a-z0-9+.-]*://", "", url, flags=re.I)
+    netloc = re.split(r"[/?#\\]", rest, maxsplit=1)[0]
     has_at = "@" in netloc
     host = netloc.rsplit("@", 1)[-1]
-    if host.startswith("["):
-        host = host.split("]")[0] + "]"
-    else:
-        host = host.split(":")[0]
+    ipv6 = re.match(r"\[([^\]]*)\]", host)
+    if ipv6 and _is_ip(ipv6.group(1)):
+        host = ipv6.group(0)
+    else:  # drop the brackets of a mask tag, then the port
+        host = re.sub(r"[\[\]]", "", host).split(":")[0]
     return host.lower().strip("."), has_at
 
 

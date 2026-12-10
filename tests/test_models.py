@@ -22,7 +22,8 @@ def test_char_cnn_shape_and_padding_invariance():
     x = pad_char_batch([[2, 3, 4, 5, 6, 7]])
     x_pad = torch.cat([x, torch.zeros(1, 20, dtype=torch.long)], dim=1)
     assert m(x).shape == (1, 256)
-    assert torch.allclose(m(x), m(x_pad))
+    # conv kernels vectorize differently per length, so allow float32 rounding (~4e-7)
+    assert torch.allclose(m(x), m(x_pad), atol=1e-5)
     assert m(pad_char_batch([[2]])).shape == (1, 256)  # shorter than widest filter
 
 

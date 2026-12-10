@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from src.common import paths
+from src.common.console import utf8_console
 from src.common.io import read_jsonl, write_json
 
 CHECKS = ("overfit", "pub_binary", "url_only", "seed")
@@ -144,6 +145,7 @@ def _parse_sets(items: list[str]) -> dict:
 
 
 def main(argv=None) -> None:
+    utf8_console()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--config", default=str(paths.CONFIGS / "mvphobert.yaml"))
     ap.add_argument("--checks", nargs="+", default=list(CHECKS), choices=CHECKS)

@@ -23,6 +23,7 @@ import os
 import re
 from pathlib import Path
 
+from src.common.console import utf8_console
 from src.common.paths import ROOT
 from src.common.schema import MASK_TAGS
 
@@ -80,10 +81,16 @@ class SegmentCache:
 
     def __init__(self, path: str | Path | None) -> None:
         self.path = Path(path) if path else None
-        self.data: dict[str, str] = {}
+        self.data: dict[str, str] = {}  # persisted by save()
+        self.mem: dict[str, str] = {}  # this process only (augmented texts, other caches)
         self.dirty = False
         if self.path and self.path.exists():
             self.data = json.loads(self.path.read_text(encoding="utf-8"))
+
+    def preload(self, path: str | Path) -> None:
+        """Read another cache file (e.g. a pre-segmented test set) without re-writing it."""
+        if Path(path).exists():
+            self.mem.update(json.loads(Path(path).read_text(encoding="utf-8")))
 
     def save(self) -> None:
         if self.path and self.dirty:
@@ -100,7 +107,8 @@ def segment(
     cache: SegmentCache | str | Path | None = None,
     save: bool = True,
 ) -> list[str]:
-    """Word-segment `texts` for PhoBERT (tags protected). Results are cached by text hash."""
+    """Word-segment `texts` for PhoBERT (tags protected). Results are cached by text hash;
+    with save=False new results stay in memory and never reach the file on disk."""
     if backend not in BACKENDS:
         raise ValueError(f"backend must be one of {BACKENDS}, got {backend!r}")
     if not isinstance(cache, SegmentCache):
@@ -108,11 +116,14 @@ def segment(
     out = []
     for t in texts:
         k = _key(t, backend)
-        s = cache.data.get(k)
+        s = cache.data.get(k, cache.mem.get(k))
         if s is None:
             s = _segment_one(t, backend)
-            cache.data[k] = s
-            cache.dirty = True
+            if save:
+                cache.data[k] = s
+                cache.dirty = True
+            else:
+                cache.mem[k] = s
         out.append(s)
     if save:
         cache.save()
@@ -126,6 +137,7 @@ def cache_path(name: str, backend: str = "vncorenlp") -> Path:
 def main() -> None:
     from src.common.io import read_jsonl
 
+    utf8_console()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--in", dest="inp", required=True, help="jsonl with a `text` field")
     ap.add_argument("--name", required=True, help="cache name, e.g. clean / nodiac / messages")

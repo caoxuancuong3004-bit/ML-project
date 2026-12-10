@@ -56,3 +56,27 @@ def test_robustness_testsets_used_when_present(tmp_path):
     s = train("configs/mvphobert.yaml", "cv5", "0", tiny_overrides(blk, max_epochs=1),
               write_outputs=False, verbose=False)
     assert set(s["test"]) == {"clean", "nodiac"}
+
+
+def test_orig_label_target_skips_new_messages(tmp_path):
+    from src.common.io import read_jsonl, write_jsonl
+
+    blk = write_dataset(tmp_path)
+    recs = list(read_jsonl(blk["messages"]))
+    for r in recs[::10]:  # every 10th record is in the fold-0 test part
+        r["orig_label"] = None
+    write_jsonl(blk["messages"], recs)
+    s = train("configs/phobert_only.yaml", "cv5", "0",
+              tiny_overrides(blk, max_epochs=1, target="orig_label"),
+              write_outputs=False, verbose=False)
+    assert s["test"]["clean"]["n"] == 8
+
+
+def test_fold_all_runs_cross_source_once(monkeypatch):
+    import src.train as T
+
+    calls = []
+    monkeypatch.setattr(T, "train", lambda c, split, fold, *a, **k: calls.append((split, fold)))
+    T.main(["--config", "x.yaml", "--split", "cross_source", "--fold", "all"])
+    T.main(["--config", "x.yaml", "--fold", "all"])
+    assert calls == [("cross_source", "0")] + [("cv5", str(k)) for k in range(5)]

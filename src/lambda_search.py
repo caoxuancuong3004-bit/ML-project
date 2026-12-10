@@ -18,6 +18,7 @@ import tempfile
 from pathlib import Path
 
 from src.common import paths
+from src.common.console import utf8_console
 from src.common.io import write_json
 
 GRID = (0.5, 1.0, 2.0)
@@ -63,6 +64,7 @@ def write_lambda(config: str | Path, lam: float) -> None:
 def main(argv=None) -> None:
     from src.sanity import _parse_sets
 
+    utf8_console()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--config", default=str(paths.CONFIGS / "mvphobert.yaml"))
     ap.add_argument("--grid", nargs="+", type=float, default=list(GRID))

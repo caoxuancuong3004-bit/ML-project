@@ -36,6 +36,7 @@ import numpy as np
 import yaml
 
 from src.common import paths
+from src.common.console import utf8_console
 from src.common.io import read_json, read_jsonl, write_preds
 from src.common.schema import RUNS_COLUMNS, SCAM_TYPES, TESTSETS
 from src.common.seed import set_seed
@@ -174,6 +175,9 @@ class Featurizer:
         from src.features.segment import SegmentCache
 
         self.seg_cache = SegmentCache(cache_path(split_name, self.backend))
+        # caches pre-segmented off Colab: python -m src.features.segment --name <testset> ...
+        for ts in (cfg.get("eval", {}) or {}).get("testsets") or ():
+            self.seg_cache.preload(cache_path(ts, self.backend))
         self.vocab = CharVocab.build(train_texts)
         self.scaler = UrlScaler().fit(batch_url_features(train_texts))
         self.tokenizer = None
@@ -482,6 +486,8 @@ def train(
 
     # ---------------------------------------------------------------- test sets
     test_ids = list(sp["test"])
+    if tr.get("target") == "orig_label":  # NEW messages have no Tran et al. label
+        test_ids = [i for i in test_ids if keep(messages[i])]
     for ts_name in cfg.get("eval", {}).get("testsets", list(TESTSETS)):
         texts_by_id = load_testset(cfg, ts_name, messages)
         if texts_by_id is None:
@@ -528,6 +534,7 @@ def train(
 
 
 def main(argv: list[str] | None = None) -> None:
+    utf8_console()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--config", required=True)
     ap.add_argument("--split", default="cv5", choices=["cv5", "cross_source"])
@@ -537,7 +544,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--name", default=None, help="model name for results/preds (default: cfg)")
     ap.add_argument("--results-dir", default=None, help="default: results/")
     args = ap.parse_args(argv)
-    folds = [str(k) for k in range(5)] if args.fold == "all" else [args.fold]
+    folds = [args.fold]
+    if args.fold == "all":  # cross_source has a single train/val/test split
+        folds = ["0"] if args.split == "cross_source" else [str(k) for k in range(5)]
     for f in folds:
         train(args.config, args.split, f, args.overrides, model_name=args.name,
               results_dir=args.results_dir)
