@@ -1,0 +1,64 @@
+import csv
+
+import pytest
+from synth import write_dataset
+
+from src.baselines.rules import rule_flags, rule_score
+from src.common.schema import PRED_COLUMNS
+
+
+def test_rules():
+    assert rule_score("Chúc mừng bạn TRÚNG THƯỞNG xe máy") == 1.0
+    assert rule_score("chuc mung ban trung thuong") == 1.0  # diacritic-insensitive
+    assert rule_score("Xác minh tại vietcombank.vn-gll.top ngay") == 1.0  # non-official URL
+    assert rule_score("Hóa đơn tiền điện tại evn.com.vn") == 0.0
+    assert rule_score("Mã OTP của bạn là [OTP], không chia sẻ cho ai") == 0.0
+    assert rule_score("trúng thưởngg") == 0.0  # whole words only
+    assert rule_flags("Vay tiền không cần thế chấp")["keywords"]
+
+
+def _cfg(blk):
+    return {"data": blk}
+
+
+@pytest.mark.parametrize("only", [["rules"], ["nb_word", "svm_char_url"], ["lr_char"]])
+def test_tfidf_runs_write_preds(tmp_path, only):
+    from src.baselines.tfidf import run
+
+    blk = write_dataset(tmp_path, n=120)
+    res = tmp_path / "results"
+    out = run("configs/baselines.yaml", only=only, results_dir=res, verbose=False,
+              overrides=_cfg(blk))
+    for name in only:
+        assert len(out[name]) == 6  # 5 CV folds + cross-source
+        f = res / "preds" / name / "cv5" / "2" / "clean.csv"
+        rows = list(csv.DictReader(open(f, encoding="utf-8")))
+        assert tuple(rows[0]) == PRED_COLUMNS and len(rows) == 24
+        if name != "rules":
+            assert rows[0]["type_pred"]  # synthetic data has scam types
+            assert out[name][0]["test"]["clean"] > 0.8
+    runs = list(csv.DictReader(open(res / "runs.csv", encoding="utf-8")))
+    assert len(runs) == 6 * len(only)
+
+
+def test_orig_label_target(tmp_path):
+    from src.baselines.tfidf import run
+
+    blk = write_dataset(tmp_path, n=120)
+    out = run("configs/baselines.yaml", only=["lr_word"], results_dir=tmp_path / "r",
+              verbose=False, target="orig_label", overrides=_cfg(blk))
+    assert "lr_word" in out and (tmp_path / "r" / "preds" / "lr_word_orig").is_dir()
+
+
+def test_grid_plan_skips_finished_runs(tmp_path):
+    from src.run_grid import plan
+
+    cmds = plan(only=["mvphobert"], results=tmp_path)
+    assert len(cmds) == 6 and cmds[-1][-4:] == ["--fold", "0", "--name", "mvphobert"]
+    (tmp_path / "preds" / "mvphobert" / "cv5" / "0").mkdir(parents=True)
+    (tmp_path / "preds" / "mvphobert" / "cv5" / "0" / "clean.csv").write_text("id\n")
+    assert len(plan(only=["mvphobert"], results=tmp_path)) == 5
+    no_aug = plan(only=["phobert_only_no_aug"], results=tmp_path, sets=["train.max_epochs=1"])
+    assert "augment.enabled=false" in no_aug[0] and "train.max_epochs=1" in no_aug[0]
+    # baselines + no_aug 5 + phobert 6 + mvphobert 5 (fold 0 done) + no_char 5 + no_url 5
+    assert len(plan(results=tmp_path)) == 1 + 5 + 6 + 5 + 5 + 5  # nice ablations excluded

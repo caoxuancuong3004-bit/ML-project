@@ -7,10 +7,9 @@ comparing rules / TF-IDF / PhoBERT with **MV-PhoBERT** (PhoBERT + char-CNN + URL
 clean, diacritic-free, obfuscated, homoglyph and cross-source test sets.
 Full plan: [D4.md](D4.md).
 
-> **Status:** shared contracts (`src/common/`) and the model track **M01–M09** (Cường) are
-> implemented and tested. Data (D*) and eval/perturbation (E*) modules are still stubs that raise
-> `NotImplementedError("<task id>")`; the trainer falls back gracefully until they land
-> (augmentation ops are skipped with a warning, θ uses a local copy of the 1%-FPR rule).
+> **Status:** shared contracts (`src/common/`), the model track **M01–M09** (Cường) and the
+> eval / perturbation / baselines track **E01–E10** are implemented and tested. Data (D*) is in
+> PR #4. No reported numbers yet: they come once data v1 is frozen (see *Experiments* below).
 
 ## Setup
 
@@ -93,6 +92,27 @@ python -m src.train --config configs/ablations/no_char.yaml --fold 0 --set train
 
 Tests use `model.pretrained: tiny` (small random RoBERTa + hashing tokenizer) and the
 `segment_backend: none` path, so they run on CPU without downloads or Java.
+
+## Eval, perturbation and baselines track (E01–E10)
+
+| Task | File | What |
+|---|---|---|
+| E01 | `src/eval/{metrics,threshold,bootstrap,evaluate}.py` | macro-F1, scam P/R/F1, PR-AUC, FPR at θ; θ = largest TPR with FPR ≤ 1% on val; typing on gold scams and end-to-end; bootstrap CI + paired bootstrap; mean ± std over folds |
+| E02 | `src/perturb/{spans,diacritics,obfuscate,homoglyph}.py` | strip diacritics (đ→d), obfuscation (separators / spacing / leet), Latin→Cyrillic homoglyphs + inverse map; mask tags and URLs are never touched |
+| E03 | `src/baselines/rules.py`, `data/resources/scam_keywords.txt` | non-official URL OR scam keyword (case/diacritic-insensitive, whole words), fixed θ = 0.5 |
+| E04 | `src/baselines/tfidf.py`, `configs/baselines.yaml` | word 1–2 / char 2–5 TF-IDF × NB / LR / SVM, char-SVM + URL features, optional type classifier, `--target orig_label` (D3 Table 2 check) |
+| E06 | `src/perturb/make_testsets.py` | frozen `data/testsets/*.jsonl` + `manifest.json`, one rng per message (seed 2026) |
+| E07 / E09 | `src/run_grid.py` | baselines + the D4 neural grid, resumable (skips runs that already have predictions) |
+| E08 | `src/eval/evaluate.py`, `to_latex.py --figure` | Δπ per fold (mean ± std) + `results/figures/robustness.pdf` |
+| E10 | `src/eval/to_latex.py` | `results/tables/{detection,robustness,typing,cross_source}.tex` (rows only) |
+
+```bash
+python -m src.perturb.make_testsets                       # once per frozen data version
+python -m src.baselines.tfidf                             # all baselines, 5 folds + cross-source
+python -m src.run_grid --dry-run                          # neural grid (Colab); rerun to resume
+python -m src.eval.evaluate --model mvphobert --paired-with phobert_only
+python -m src.eval.to_latex --figure
+```
 
 ## Working rules
 

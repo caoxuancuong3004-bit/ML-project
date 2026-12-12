@@ -1,5 +1,7 @@
 # Classical baselines (D3 §4.3). Owner: Kiên (E03, E04).
+# Run all: python -m src.baselines.tfidf   (rules included; θ fixed at 0.5 for rules)
 seed: 42
+type_head: true            # also predict the scam type (same classifier kind, scams only)
 tfidf:
   sublinear_tf: true
   class_weight: balanced
@@ -10,6 +12,9 @@ models: [nb, lr, svm]
 runs:
   - {name: rules}
   - {name: nb_word, view: word, model: nb}
+  - {name: lr_word, view: word, model: lr}
+  - {name: svm_word, view: word, model: svm}
+  - {name: nb_char, view: char, model: nb}
   - {name: lr_char, view: char, model: lr}
   - {name: svm_char, view: char, model: svm}
   - {name: svm_char_url, view: char, model: svm, url_features: true}
