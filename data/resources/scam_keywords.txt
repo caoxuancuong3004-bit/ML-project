@@ -1,3 +1,66 @@
 # Scam keywords for the rules baseline. FROZEN once results are reported.
 # One entry per line. Lines starting with # are ignored.
 # Owner: Kiên (E03)
+# Written before looking at the dataset (no tuning on test data). Matched case- and
+# diacritic-insensitively on whole words, so write them without diacritics.
+# Deliberately left out: words that legit OTP / promo messages also use (otp, khuyen mai, uu dai).
+
+# --- prize / gift ---
+trung thuong
+nhan thuong
+giai thuong
+qua tang tri an
+tri an khach hang
+may man
+# --- account / bank impersonation ---
+tai khoan bi khoa
+tai khoan se bi khoa
+tam khoa
+bi dinh chi
+xac minh tai khoan
+xac thuc tai khoan
+cap nhat thong tin
+dang nhap ngay
+dong bang tai khoan
+giao dich bat thuong
+# --- telecom / government ---
+chuan hoa thong tin
+cap nhat cccd
+dinh danh dien tu
+khoa sim
+thue bao se bi
+bo cong an
+co quan cong an
+lenh bat
+dieu tra
+# --- delivery ---
+don hang bi giu
+phi van chuyen
+phi giao hang
+buu kien
+# --- loan ---
+vay tien
+giai ngan
+khong can the chap
+khong tham dinh
+vay nhanh
+ho tro vay
+# --- job / task ---
+viec nhe luong cao
+cong tac vien
+lam nhiem vu
+nhan hoa hong
+hoa hong cao
+thu nhap hang ngay
+# --- gambling ---
+nha cai
+ca cuoc
+tai xiu
+no hu
+casino
+# --- pressure / call to action ---
+chuyen khoan ngay
+nap tien
+khan cap
+truy cap duong link
+bam vao link

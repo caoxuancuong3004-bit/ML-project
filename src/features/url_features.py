@@ -84,33 +84,34 @@ def _strip_trailing(u: str) -> str:
     return u
 
 
-def extract_urls(text: str) -> list[str]:
-    """All URLs in `text` (after refanging), in order of appearance, with or without scheme."""
-    text = refang(text)
-    spans: list[tuple[int, int, str]] = []
+def url_spans(text: str) -> list[tuple[int, int]]:
+    """(start, end) of every URL in `text` as written (no refanging), in order of appearance.
+    Used by src.perturb to leave URLs untouched."""
+    spans: list[tuple[int, int]] = []
 
-    def taken(s: int, e: int) -> bool:
-        return any(s < e2 and s2 < e for s2, e2, _ in spans)
+    def add(start: int, raw: str) -> None:
+        end = start + len(_strip_trailing(raw))
+        if end > start and not any(start < e2 and s2 < end for s2, e2 in spans):
+            spans.append((start, end))
 
     for pat in (_SCHEME_URL, _WWW_URL):
         for m in pat.finditer(text):
-            if not taken(m.start(), m.end()):
-                spans.append((m.start(), m.end(), _strip_trailing(m.group(0))))
+            add(m.start(), m.group(0))
     for m in _IP_URL.finditer(text):
-        if taken(m.start(), m.end()):
-            continue
-        host = m.group(0).split("/")[0].split(":")[0]
-        if _is_ip(host):
-            spans.append((m.start(), m.end(), _strip_trailing(m.group(0))))
+        if _is_ip(m.group(0).split("/")[0].split(":")[0]):
+            add(m.start(), m.group(0))
     ext = _tld_extractor()
     for m in _BARE_URL.finditer(text):
-        if taken(m.start(), m.end()):
-            continue
         r = ext(m.group(1).lower())
         if r.suffix and r.domain:  # real public suffix -> a URL, not "Tp.HCM" or "v.v"
-            spans.append((m.start(), m.end(), _strip_trailing(m.group(0))))
-    spans.sort()
-    return [u for _, _, u in spans if u]
+            add(m.start(), m.group(0))
+    return sorted(spans)
+
+
+def extract_urls(text: str) -> list[str]:
+    """All URLs in `text` (after refanging), in order of appearance, with or without scheme."""
+    text = refang(text)
+    return [text[s:e] for s, e in url_spans(text)]
 
 
 # ------------------------------------------------------------------ resources --
