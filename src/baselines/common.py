@@ -1,5 +1,11 @@
-"""Shared runner for the classical baselines: loop over splits / folds, choose θ on val, write
-the §5.4 prediction CSVs for every test set that exists, and one results/runs.csv line per fold.
+"""Shared runner for the classical baselines: loop over splits / folds, choose θ, write the §5.4
+prediction CSVs for every test set that exists, and one results/runs.csv line per fold.
+
+θ (eval.theta_source):
+  "oof" (configs/baselines.yaml): the 1%-FPR rule on out-of-fold scores of the fold's train+val
+        (5 inner folds grouped by dup_cluster). ~1.2k negatives instead of val's ~125, so θ is
+        not set by one or two hard (or mislabeled) val negatives. Cheap for these models.
+  "val": the same rule on val only (what src.train does).
 
 Owner: Kiên | Task: E03, E04 (E07 runs them over all folds)
 Data paths, splits, test sets and the run log are the same as src.train uses.
@@ -19,6 +25,9 @@ from src.common.schema import SCAM_TYPES, TESTSETS
 from src.eval.metrics import binary_macro_f1
 from src.eval.threshold import choose_threshold
 
+THETA_SOURCES = ("oof", "val")
+INNER_FOLDS = 5
+
 # fit(train_texts, train_y, train_types) -> predict(texts) -> (p_scam, type_probs | None)
 Predictor = Callable[[list[str]], tuple[np.ndarray, np.ndarray | None]]
 Fitter = Callable[[list[str], np.ndarray, list[str | None]], Predictor]
@@ -37,6 +46,21 @@ def fold_keys(cfg: dict, split: str) -> list[str]:
     return sorted((k.removeprefix("fold_") for k in obj if k.startswith("fold_")), key=int)
 
 
+def oof_scores(fit: Fitter, texts: list[str], y: np.ndarray, types: list, groups: list,
+               n_splits: int = INNER_FOLDS, seed: int = 42) -> np.ndarray:
+    """Out-of-fold p_scam for every text: each inner fold scored by a model fit on the others.
+    Grouped (near-duplicates stay in one inner fold) and stratified on y."""
+    from sklearn.model_selection import StratifiedGroupKFold
+
+    y = np.asarray(y)
+    p = np.full(len(texts), np.nan)
+    cv = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
+    for tr, ho in cv.split(np.zeros(len(texts)), y, groups):
+        predict = fit([texts[i] for i in tr], y[tr], [types[i] for i in tr])
+        p[ho] = predict([texts[i] for i in ho])[0]
+    return p
+
+
 def run_baseline(name: str, fit: Fitter, cfg: dict, splits=("cv5", "cross_source"),
                  folds: list[str] | None = None, target: str = "y",
                  fixed_theta: float | None = None, results_dir: str | Path | None = None,
@@ -44,7 +68,7 @@ def run_baseline(name: str, fit: Fitter, cfg: dict, splits=("cv5", "cross_source
     """Train/score one baseline on every requested split and fold. Returns one summary per fold.
 
     target="orig_label": Tran et al.'s binary label (pipeline check; NEW messages are skipped).
-    fixed_theta: use this θ instead of the val 1%-FPR rule (the rules baseline is a fixed rule).
+    fixed_theta: use this θ instead of the 1%-FPR rule (the rules baseline is a fixed rule).
     """
     from src.train import _data_paths, _git_hash, _who, append_run, load_split, load_testset
 
@@ -61,6 +85,11 @@ def run_baseline(name: str, fit: Fitter, cfg: dict, splits=("cv5", "cross_source
 
     testsets = (cfg.get("eval", {}) or {}).get("testsets", list(TESTSETS))
     max_fpr = float((cfg.get("eval", {}) or {}).get("max_fpr", 0.01))
+    source = (cfg.get("eval", {}) or {}).get("theta_source", "val")
+    if source not in THETA_SOURCES:
+        raise ValueError(f"eval.theta_source must be one of {THETA_SOURCES}, got {source!r}")
+    if fixed_theta is not None:
+        source = "fixed"
     out = []
     for split in splits:
         for fold in folds or fold_keys(cfg, split):
@@ -71,13 +100,27 @@ def run_baseline(name: str, fit: Fitter, cfg: dict, splits=("cv5", "cross_source
             except (FileNotFoundError, KeyError):
                 continue
             tr, va, te = ([i for i in sp[k] if keep(i)] for k in ("train", "val", "test"))
+            def type_of(i):
+                return messages[i].get("scam_type") if target == "y" else None
+
             predict = fit([messages[i]["text"] for i in tr], np.array([y_of(i) for i in tr]),
-                          [messages[i].get("scam_type") if target == "y" else None for i in tr])
+                          [type_of(i) for i in tr])
             p_va, _ = predict([messages[i]["text"] for i in va])
             y_va = [y_of(i) for i in va]
-            theta = fixed_theta if fixed_theta is not None else choose_threshold(y_va, p_va,
-                                                                                 max_fpr)
+            if source == "fixed":
+                theta = fixed_theta
+            elif source == "val":
+                theta = choose_threshold(y_va, p_va, max_fpr)
+            else:
+                fit_ids = tr + va
+                p_oof = oof_scores(fit, [messages[i]["text"] for i in fit_ids],
+                                   np.array([y_of(i) for i in fit_ids]),
+                                   [type_of(i) for i in fit_ids],
+                                   [messages[i].get("dup_cluster", i) for i in fit_ids],
+                                   seed=int(cfg.get("seed", 42)))
+                theta = choose_threshold([y_of(i) for i in fit_ids], p_oof, max_fpr)
             summ = {"model": name, "split": split, "fold": fold, "theta": theta,
+                    "theta_source": source,
                     "val_macro_f1": binary_macro_f1(y_va, np.asarray(p_va) >= theta), "test": {}}
             for ts in testsets:
                 texts = load_testset(cfg, ts, messages)
@@ -100,7 +143,7 @@ def run_baseline(name: str, fit: Fitter, cfg: dict, splits=("cv5", "cross_source
                         "split": split, "fold": fold, "seed": cfg.get("seed", 42),
                         "val_macro_f1": f"{summ['val_macro_f1']:.4f}",
                         "test_macro_f1": f"{clean:.4f}",
-                        "notes": f"theta={theta:.4f} target={target}"},
+                        "notes": f"theta={theta:.4f} theta_source={source} target={target}"},
                        results / "runs.csv")
             log(f"[{name}] {split} fold={fold} θ={theta:.4f} val={summ['val_macro_f1']:.4f} "
                 + " ".join(f"{k}={v:.4f}" for k, v in summ["test"].items()))
