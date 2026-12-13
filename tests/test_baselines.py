@@ -62,3 +62,15 @@ def test_grid_plan_skips_finished_runs(tmp_path):
     assert "augment.enabled=false" in no_aug[0] and "train.max_epochs=1" in no_aug[0]
     # baselines + no_aug 5 + phobert 6 + mvphobert 5 (fold 0 done) + no_char 5 + no_url 5
     assert len(plan(results=tmp_path)) == 1 + 5 + 6 + 5 + 5 + 5  # nice ablations excluded
+
+
+def test_fold_keys_ignore_meta(tmp_path):
+    from src.baselines.common import fold_keys
+    from src.common.io import read_json, write_json
+
+    blk = write_dataset(tmp_path)
+    for name in ("cv5", "cross_source"):  # split files written by src.data.make_splits
+        f = tmp_path / "splits" / f"{name}.json"
+        write_json(f, {"meta": {"seed": 42}, **read_json(f)})
+    assert fold_keys({"data": blk}, "cv5") == ["0", "1", "2", "3", "4"]
+    assert fold_keys({"data": blk}, "cross_source") == ["0"]
