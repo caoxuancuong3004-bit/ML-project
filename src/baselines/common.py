@@ -33,7 +33,8 @@ def fold_keys(cfg: dict, split: str) -> list[str]:
     obj = read_json(p)
     if "train" in obj:  # cross_source: single split
         return ["0"]
-    return sorted((k.removeprefix("fold_") for k in obj), key=int)
+    # other top-level keys (e.g. "meta" from src.data.make_splits) are not folds
+    return sorted((k.removeprefix("fold_") for k in obj if k.startswith("fold_")), key=int)
 
 
 def run_baseline(name: str, fit: Fitter, cfg: dict, splits=("cv5", "cross_source"),
