@@ -20,7 +20,7 @@ import re
 import pandas as pd
 
 from src.common.schema import MASK_TAGS
-from src.features.url_features import extract_urls
+from src.features.url_features import extract_urls, url_spans
 
 _EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
 _DATE = re.compile(r"(?<![\d/.-])\d{1,2}[/.-]\d{1,2}[/.-](?:\d{4}|\d{2})(?![\d/.-])")
@@ -84,6 +84,33 @@ def mask_pii(text: str) -> str:
         out.append(text[s:e])
         last = e
     out.append(_mask_plain(text[last:]))
+    return "".join(out)
+
+
+_SCHEME = re.compile(r"https?://", re.I)
+
+
+def _defang_url(url: str) -> str:
+    head = ""
+    if m := _SCHEME.match(url):
+        head = "hxxps://" if m.group(0).lower().startswith("https") else "hxxp://"
+        url = url[m.end():]
+    host, sep, rest = url.partition("/")
+    return head + host.replace(".", "[.]") + sep + rest
+
+
+def defang(text: str) -> str:
+    """Defang live links for the shared sheet (annotation/consent.md §3): `https://abc.vn/x` ->
+    `hxxps://abc[.]vn/x`. Only the scheme and the host's dots change, so
+    src.features.url_features.refang (used by src.data.merge) restores the link. Links that are
+    already defanged are left alone."""
+    text = str(text)
+    out, last = [], 0
+    for s, e in url_spans(text):
+        out.append(text[last:s])
+        out.append(_defang_url(text[s:e]))
+        last = e
+    out.append(text[last:])
     return "".join(out)
 
 

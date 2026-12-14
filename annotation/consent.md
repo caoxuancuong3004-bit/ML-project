@@ -62,3 +62,4 @@ sheet and from the next dataset version, and notes the withdrawal (id and date o
 - [ ] URLs defanged
 - [ ] `sub_source`, `channel`, `date_received` filled in
 - [ ] screenshot deleted
+- [ ] `python -m src.data.check_new` shows no error for the row (see data/README.md)

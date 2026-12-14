@@ -33,3 +33,23 @@ It is deterministic: rebuilding gives byte-identical files.
 (1,406 legitimate, 163 promo, 604 scam; the D3 paper reports 2,172 / 604 scam / 163 promo).
 Scams have `scam_type: null` until the public re-check. 3 clusters had conflicting labels.
 To mask NEW messages before they go into the sheet: `python -m src.data.mask_pii --help`.
+
+## Checking the NEW collection sheet (Phúc, D11)
+
+Download the Drive sheet `collection/new_messages` as CSV to `data/raw/new_messages.csv`, then:
+
+```bash
+python -m src.data.check_new      # errors, warnings, and usable rows per source vs the plan of 300
+```
+
+- **Errors** (exit code 1): bad or repeated id, empty text, unknown `sub_source`, PII that
+  `mask_pii` would still mask, live links, a volunteer row without `consent_id`, a published-page
+  row without `source_url`.
+- **Warnings:** not yet checked by hand, screenshot not deleted, missing fields, and
+  near-duplicates. A row with Jaccard ≥ 0.85 to a public message is dropped by the build and does
+  not count. A row with 0.70–0.85 is flagged as well: a public message re-typed from a screenshot
+  lands there (PUB-02239 re-typed with one typo fixed scored 0.82), the build keeps it, and it would
+  leak into the cross-source test set. Older warning pages and news screenshots are where Tran et
+  al. collected from, so check those rows first.
+- `src.data.check_new.prepare(text)` is the first pass for a new transcription: normalize,
+  `mask_pii`, then `defang` (`https://abc.vn` → `hxxps://abc[.]vn`; `merge` refangs it back).
