@@ -5,13 +5,15 @@ In:  data/raw/public_tran2026.csv            (Tran et al. 2026: message_id, date
      data/raw/new_messages.csv     optional  (collection sheet: id, sub_source, date_received,
                                               text_masked, ...; see annotation/templates/)
      annotation/new_labels.csv     optional  (final labels: id, label, scam_type)
+     annotation/public_types_final.csv optional (reviewed PUB scam types: id, scam_type, checked;
+                                              made from src.data.suggest_types)
 Out: list of records (src.data.build_dataset writes them after dedup)
 
 Rules
 - text: Unicode NFC, zero-width chars removed, spaces collapsed, URLs refanged ("[.]" -> ".").
 - PUB ids are PUB-00001.. in file order (the file is pinned; never re-number).
 - v0 labels for PUB: orig 0 + "[QC]" in text -> promo; orig 0 -> legitimate; orig 1 -> scam with
-  scam_type None (type comes from the public re-check, after v0).
+  scam_type None, or the reviewed type from public_types_final.csv (rows with `checked` only).
 - NEW messages without a final label are skipped (and counted).
 """
 
@@ -81,13 +83,43 @@ def public_label(orig_label: int, text: str) -> str:
     return "promo" if "[QC]" in text else "legitimate"
 
 
-def load_public(path: str | Path) -> list[dict]:
+def load_public_types(path: str | Path) -> dict[str, tuple[str, str]]:
+    """Reviewed type sheet -> {PUB id: (scam_type, orig_id)}. Rows without `checked` are ignored;
+    a checked row with an unknown type is an error (fix the sheet, do not guess)."""
+    df = pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8-sig")
+    missing = {"id", "scam_type", "checked"} - set(df.columns)
+    if missing:
+        raise ValueError(f"{path}: missing columns {sorted(missing)}")
+    out, bad = {}, []
+    for row in df.to_dict("records"):
+        if not row["checked"].strip():
+            continue
+        stype = row["scam_type"].strip()
+        if stype not in SCAM_TYPES:
+            bad.append(f"{row['id']}: {stype!r}")
+        out[row["id"].strip()] = (stype, row.get("orig_id", "").strip())
+    if bad:
+        raise ValueError(f"{path}: checked rows with an invalid scam_type: {', '.join(bad[:10])}")
+    return out
+
+
+def load_public(path: str | Path, types: dict[str, tuple[str, str]] | None = None) -> list[dict]:
     df = pd.read_csv(path, dtype={"message_id": str, "date": str, "message": str})
+    types = types or {}
     recs = []
     for i, row in enumerate(df.itertuples(index=False), start=1):
-        text = clean_text(row.message)
+        id_, text = f"PUB-{i:05d}", clean_text(row.message)
+        label = public_label(row.label, text)
+        stype = None
+        if id_ in types:
+            stype, orig_id = types[id_]
+            if orig_id and orig_id != row.message_id:
+                raise ValueError(
+                    f"type sheet row {id_} is for {orig_id}, file has {row.message_id}")
+            if label != "scam":
+                log.warning("type given for non-scam %s ignored", id_)
         recs.append(_record(
-            f"PUB-{i:05d}", text, public_label(row.label, text), None, "PUB", "public_tran2026",
+            id_, text, label, stype, "PUB", "public_tran2026",
             orig_label=int(row.label), orig_id=row.message_id, orig_date=_iso_date(row.date),
         ))
     return recs
@@ -121,9 +153,14 @@ def load_new(messages_path: str | Path, labels_path: str | Path | None) -> list[
     return recs
 
 
-def merge(raw_dir: str | Path, new_labels: str | Path | None = None) -> list[dict]:
+def merge(raw_dir: str | Path, new_labels: str | Path | None = None,
+          public_types: str | Path | None = None) -> list[dict]:
     raw_dir = Path(raw_dir)
-    recs = load_public(raw_dir / PUBLIC_FILE)
+    types = None
+    if public_types is not None and Path(public_types).exists():
+        types = load_public_types(public_types)
+        log.info("%d reviewed PUB scam types from %s", len(types), public_types)
+    recs = load_public(raw_dir / PUBLIC_FILE, types)
     if (raw_dir / NEW_FILE).exists():
         recs += load_new(raw_dir / NEW_FILE, new_labels)
     ids = [r["id"] for r in recs]

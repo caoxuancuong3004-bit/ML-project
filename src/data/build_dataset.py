@@ -23,10 +23,10 @@ from .merge import merge
 
 
 def build(version: str, raw_dir: Path = paths.RAW, new_labels: str | None = None,
-          out_root: Path = paths.DATA) -> dict:
+          out_root: Path = paths.DATA, public_types: str | None = None) -> dict:
     processed, splits_dir = out_root / "processed", out_root / "splits"
     interim = out_root / "interim"
-    recs = merge(raw_dir, new_labels)
+    recs = merge(raw_dir, new_labels, public_types)
     for r in recs:
         r["version"] = version
     kept, conflicts = dedup(recs)
@@ -61,6 +61,7 @@ def build(version: str, raw_dir: Path = paths.RAW, new_labels: str | None = None
         "removed_near_dup": len(recs) - len(kept),
         "label_conflict_clusters": len(conflicts),
         "labels": dict(Counter(r["label"] for r in kept)),
+        "scam_types": dict(Counter(r["scam_type"] or "untyped" for r in kept if r["y"] == 1)),
         "by_source": dict(Counter(r["source"] for r in kept)),
         "fold_sizes": {k: {s: len(v[s]) for s in ("train", "val", "test")}
                        for k, v in cv5.items() if k.startswith("fold_")},
@@ -74,9 +75,11 @@ def main() -> None:
     ap.add_argument("--version", default="v0")
     ap.add_argument("--raw-dir", default=str(paths.RAW))
     ap.add_argument("--new-labels", default=str(paths.ANNOTATION / "new_labels_final.csv"))
+    ap.add_argument("--public-types", default=str(paths.ANNOTATION / "public_types_final.csv"),
+                    help="reviewed sheet from src.data.suggest_types (used if it exists)")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    s = build(args.version, Path(args.raw_dir), args.new_labels)
+    s = build(args.version, Path(args.raw_dir), args.new_labels, public_types=args.public_types)
     for k, v in s.items():
         print(f"{k}: {v}")
 
