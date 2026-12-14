@@ -1,5 +1,6 @@
 import csv
 
+import numpy as np
 import pytest
 from synth import write_dataset
 
@@ -74,3 +75,34 @@ def test_fold_keys_ignore_meta(tmp_path):
         write_json(f, {"meta": {"seed": 42}, **read_json(f)})
     assert fold_keys({"data": blk}, "cv5") == ["0", "1", "2", "3", "4"]
     assert fold_keys({"data": blk}, "cross_source") == ["0"]
+
+
+def test_theta_source(tmp_path):
+    from src.baselines.common import oof_scores
+    from src.baselines.tfidf import run
+
+    blk = write_dataset(tmp_path, n=120)
+    out = {}
+    for src in ("oof", "val"):
+        cfg = {**_cfg(blk), "eval": {"theta_source": src, "testsets": ["clean"]}}
+        out[src] = run("configs/baselines.yaml", only=["lr_char"], results_dir=tmp_path / src,
+                       verbose=False, overrides=cfg)["lr_char"]
+        assert all(f["theta_source"] == src for f in out[src])
+    assert [f["theta"] for f in out["oof"]] != [f["theta"] for f in out["val"]]
+    bad = {**_cfg(blk), "eval": {"theta_source": "test"}}
+    with pytest.raises(ValueError):
+        run("configs/baselines.yaml", only=["lr_char"], results_dir=tmp_path / "x",
+            verbose=False, overrides=bad)
+
+    calls = []
+
+    def fit(texts, y, types):
+        calls.append(set(texts))
+        return lambda t: (np.array([float(x.startswith("s")) for x in t]), None)
+
+    texts = [f"s{i}" if i % 2 else f"l{i}" for i in range(20)]
+    p = oof_scores(fit, texts, np.array([i % 2 for i in range(20)]), [None] * 20,
+                   groups=[i // 2 for i in range(20)])
+    assert len(calls) == 5 and not np.isnan(p).any()
+    pairs = [{f"l{2 * g}", f"s{2 * g + 1}"} for g in range(10)]
+    assert all(len(c & pair) != 1 for c in calls for pair in pairs)  # groups never split
