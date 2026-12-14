@@ -9,13 +9,15 @@ Out: a report; exit code 1 if any row has an error. Nothing is changed.
 
 Errors (fix in the sheet): bad or repeated id, empty text, unknown sub_source, PII that mask_pii
 would still mask, live (not defanged) links, a volunteer row without consent_id, a row from a
-published page without source_url.
+published page without source_url, and a copy of a public message that differs only in its
+numbers (see skeleton()): the build keeps such a row, so it would leak into the NEW test set.
 Warnings: not yet checked by hand (pii_checked), screenshot not deleted, missing or unknown
 channel / sender_type / date_received / collector, and near-duplicates (5-gram Jaccard >= 0.85)
 of a public message or of an earlier NEW message. A near-duplicate of a public message is
 dropped by the build (src.data.dedup keeps the PUB copy), so it does not count towards the plan.
 Rows with 0.70 <= J < 0.85 to a public message are flagged too: a public message re-typed from a
-screenshot often lands there, and the build would keep it.
+screenshot often lands there, and the build would keep it. Two NEW rows that differ only in their
+numbers count once.
 
 prepare() is the same first pass for new transcriptions: normalize, mask_pii, defang. A person
 still checks every message by hand for names and addresses (annotation/consent.md §3).
@@ -33,7 +35,7 @@ from datetime import datetime
 from pathlib import Path
 
 from src.common import paths
-from src.common.schema import SUB_SOURCES
+from src.common.schema import PII_TAGS, SUB_SOURCES
 from src.common.text import normalize_text
 
 from .dedup import JACCARD_THRESHOLD, near_duplicate_pairs
@@ -49,6 +51,27 @@ _ID = re.compile(r"^NEW-\d{5}$")
 # Re-typing a public message from a screenshot can stay below 0.85 (one typo and http/https gave
 # J=0.82 for PUB-02239), so NEW rows this similar to a public message are flagged for a look.
 SIMILAR = 0.70
+
+# Two sends of one template differ only in their numbers: another OTP, date or amount, or the same
+# SMS masked another way. Tran et al. masked "5 phut", "48h" and short codes such as 9345 as [TIME]
+# or [NUMBER], and mask_pii leaves them, so the GREEN SM OTP of PUB-01294 sent again with another
+# code scored only J=0.77. skeleton() turns all of those into "#" before comparing.
+_TAGS = re.compile("|".join(re.escape(t) for t in PII_TAGS))
+_DIGITS = re.compile(r"\d+(?:[.,:/]\d+)*")
+_UNITS = ("phut|phút|ph|p|giay|giây|s|gio|giờ|h|ngay|ngày|thang|tháng|nam|năm"
+          "|vnd|vnđ|dong|đồng|d|đ|k|trieu|triệu|tr")
+# a unit right after a number or a tag; not the start of a longer word ("5 sao", "[NUMBER] hoac")
+_UNIT = re.compile(rf"#\s?(?:{_UNITS})(?![^\W\d_])", re.IGNORECASE)
+_HASHES = re.compile(r"#(?:[\s/:-]*#)+")
+
+
+def skeleton(text: str) -> str:
+    """The text with every PII tag and every number as "#", the unit after one folded into it
+    (5 phut, 48h, 17300d, [NUMBER] ngay), and a run of "#" (a date and time) as one."""
+    s = _DIGITS.sub("#", _TAGS.sub("#", text))
+    while (folded := _UNIT.sub("#", s)) != s:
+        s = folded
+    return _HASHES.sub("#", s)
 
 
 @dataclass(frozen=True)
@@ -129,29 +152,48 @@ def check_rows(rows: list[dict], pub: dict[str, str] | None = None,
 
     dup_of: dict[str, str] = {}
     best_pub, best_new = _similar_pairs(rows, keys, pub or {}, min(threshold, SIMILAR))
-    for key, (other, jac) in best_pub.items():
-        if jac >= threshold:
-            dup_of[key] = other
-            issues.append(Issue(key, "WARN", f"near-duplicate of {other} (J={jac:.2f}): "
+    same_pub, same_new = _similar_pairs(rows, keys, pub or {}, threshold, skeletons=True)
+    collapsed = "once numbers and tags are collapsed"
+    for key in dict.fromkeys(keys):
+        near, same = best_pub.get(key), same_pub.get(key)
+        if near and near[1] >= threshold:
+            dup_of[key] = near[0]
+            issues.append(Issue(key, "WARN", f"near-duplicate of {near[0]} (J={near[1]:.2f}): "
                                              "dropped at build, does not count"))
-        else:
-            issues.append(Issue(key, "WARN", f"similar to {other} (J={jac:.2f}): if it is the same "
-                                             "message re-typed, leave it out (the build keeps it, "
-                                             "so it would leak into the NEW test set)"))
-    for key, (other, jac) in best_new.items():
-        if jac >= threshold and key not in dup_of:
-            dup_of[key] = other
-            issues.append(Issue(key, "WARN", f"near-duplicate of {other} (J={jac:.2f}): "
+        elif same:
+            dup_of[key] = same[0]
+            issues.append(Issue(key, "ERROR", f"copy of {same[0]} apart from numbers (J="
+                                              f"{same[1]:.2f} {collapsed}): the build keeps it, so "
+                                              "it would leak into the NEW test set; leave it out"))
+        elif near:
+            issues.append(Issue(key, "WARN", f"similar to {near[0]} (J={near[1]:.2f}): if it is "
+                                             "the same message re-typed, leave it out (the build "
+                                             "keeps it, so it would leak into the NEW test set)"))
+    for key in dict.fromkeys(keys):
+        if key in dup_of:
+            continue
+        near, same = best_new.get(key), same_new.get(key)
+        if near and near[1] >= threshold:
+            dup_of[key] = near[0]
+            issues.append(Issue(key, "WARN", f"near-duplicate of {near[0]} (J={near[1]:.2f}): "
                                              "counts once"))
+        elif same:
+            dup_of[key] = same[0]
+            issues.append(Issue(key, "WARN", f"copy of {same[0]} apart from numbers (J="
+                                             f"{same[1]:.2f} {collapsed}): counts once; leave one "
+                                             "out (the build keeps both)"))
     return issues, dup_of
 
 
-def _similar_pairs(rows, keys, pub, threshold):
-    """({row key: (closest PUB id, J)}, {row key: (closest earlier NEW key, J)}) for J >= threshold.
+def _similar_pairs(rows, keys, pub, threshold, skeletons=False):
+    """({row key: (closest PUB id, J)}, {row key: (closest earlier NEW key, J)}) for J >= threshold,
+    on the texts as they are or (skeletons=True) on their skeleton().
     LSH proposes the pairs (src.data.dedup), so a pair just above `threshold` can be missed."""
     pub_ids = list(pub)
     new_idx = [i for i, r in enumerate(rows) if (r.get("text_masked") or "").strip()]
     texts = [pub[p] for p in pub_ids] + [clean_text(rows[i]["text_masked"]) for i in new_idx]
+    if skeletons:
+        texts = [skeleton(t) for t in texts]
     name = pub_ids + [keys[i] for i in new_idx]
     best_pub: dict[str, tuple[str, float]] = {}
     best_new: dict[str, tuple[str, float]] = {}

@@ -44,12 +44,17 @@ python -m src.data.check_new      # errors, warnings, and usable rows per source
 
 - **Errors** (exit code 1): bad or repeated id, empty text, unknown `sub_source`, PII that
   `mask_pii` would still mask, live links, a volunteer row without `consent_id`, a published-page
-  row without `source_url`.
+  row without `source_url`, and a public message sent again with other numbers: another OTP,
+  date or amount, or masked another way (Tran et al. masked `5 phut`, `48h` and short codes such as
+  `9345`; `mask_pii` does not). Such a row scores below 0.85 as it is (an OTP from PUB-01294 with
+  another code: 0.77), so the build keeps it. The checker compares `skeleton()`s, with every number,
+  its unit and every tag as `#`.
 - **Warnings:** not yet checked by hand, screenshot not deleted, missing fields, and
   near-duplicates. A row with Jaccard ≥ 0.85 to a public message is dropped by the build and does
   not count. A row with 0.70–0.85 is flagged as well: a public message re-typed from a screenshot
   lands there (PUB-02239 re-typed with one typo fixed scored 0.82), the build keeps it, and it would
   leak into the cross-source test set. Older warning pages and news screenshots are where Tran et
-  al. collected from, so check those rows first.
+  al. collected from, so check those rows first. Two NEW rows that differ only in their numbers
+  count once.
 - `src.data.check_new.prepare(text)` is the first pass for a new transcription: normalize,
   `mask_pii`, then `defang` (`https://abc.vn` → `hxxps://abc[.]vn`; `merge` refangs it back).

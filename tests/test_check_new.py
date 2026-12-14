@@ -3,7 +3,7 @@
 import pytest
 
 from src.common import paths
-from src.data.check_new import check_rows, load_targets, prepare, progress, read_sheet
+from src.data.check_new import check_rows, load_targets, prepare, progress, read_sheet, skeleton
 from src.data.mask_pii import defang
 from src.features.url_features import refang
 
@@ -104,6 +104,46 @@ def test_retyped_public_message_below_085_is_still_flagged():
     issues, dup = check_rows([_row("NEW-00001", retyped)], pub={"PUB-02239": pub})
     assert dup == {}  # the build keeps it, so the checker has to say so
     assert any("similar to PUB-02239" in m for m in _msgs(issues, "NEW-00001", "WARN"))
+
+
+@pytest.mark.parametrize("new, pub", [
+    # as mask_pii leaves it, and as Tran et al. masked it: OTP, duration, short code, date and time
+    ("(GREEN SM) Ma xac thuc OTP cua ban la 7325. Ma OTP se het hieu luc sau 5 phut.",
+     "(GREEN SM) Ma xac thuc OTP cua ban la 0519. Ma OTP se het hieu luc sau [TIME]."),
+    ("Soan 3 gui 9345 de duoc ung goi 3(10 PHUT THOAI/Gia cuoc [MONEY])",
+     "Soan 3 gui [NUMBER] de duoc ung goi 3([TIME] THOAI/Gia cuoc [MONEY])"),
+    ("Kich hoat thanh cong luc 27/10/2026 01:08:39.", "Kich hoat thanh cong luc [DATE] [TIME]."),
+    ("Goi 0912 345 678 ngay", "Goi [NUMBER] ngay"),
+])
+def test_skeleton_ignores_numbers_and_how_they_were_masked(new, pub):
+    assert skeleton(new) == skeleton(pub)
+
+
+def test_skeleton_keeps_the_words():
+    assert skeleton("Ban co 3 hoac 5 sao, goi VD120 nhe") == "Ban co # hoac # sao, goi VD# nhe"
+
+
+GREEN_SM = ("(GREEN SM) Ma xac thuc OTP cua ban la {}. Ma OTP se het hieu luc sau {}. Tuyet doi "
+            "KHONG chia se ma OTP nay voi bat ky ai, ke ca nhan vien Green SM")
+
+
+def test_public_message_sent_again_with_other_numbers_is_an_error():
+    # PUB-01294, and the same SMS on Phuc's phone with another code: J=0.77 as is
+    pub = {"PUB-01294": GREEN_SM.format("0519", "[TIME]")}
+    issues, dup = check_rows([_row("NEW-00001", GREEN_SM.format("7325", "5 phut"))], pub=pub)
+    assert dup == {"NEW-00001": "PUB-01294"}
+    assert any("copy of PUB-01294 apart from numbers" in m
+               for m in _msgs(issues, "NEW-00001", "ERROR"))
+    assert _msgs(issues, "NEW-00001", "WARN") == []  # not "similar" as well
+
+
+def test_two_sends_of_one_message_count_once():
+    rows = [_row("NEW-00001", "Su dung ma xac minh 324354 de xac thuc Microsoft."),
+            _row("NEW-00002", "Su dung ma xac minh 019255 de xac thuc Microsoft.")]
+    issues, dup = check_rows(rows)
+    assert dup == {"NEW-00002": "NEW-00001"}
+    assert any("counts once" in m for m in _msgs(issues, "NEW-00002", "WARN"))
+    assert _msgs(issues, "NEW-00001", "WARN") == []
 
 
 def test_progress_counts_only_usable_rows():
