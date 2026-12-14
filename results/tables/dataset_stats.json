@@ -12,6 +12,11 @@
       "promo": 19.6,
       "scam": 29.6
     },
+    "url_pct_by_label": {
+      "legitimate": 48.4,
+      "promo": 86.4,
+      "scam": 62.8
+    },
     "exact_dup_pct": 13.0
   },
   "Public, near-dedup.": {
@@ -26,6 +31,11 @@
       "legitimate": 63.9,
       "promo": 12.3,
       "scam": 36.8
+    },
+    "url_pct_by_label": {
+      "legitimate": 45.0,
+      "promo": 85.9,
+      "scam": 76.0
     }
   }
 }
