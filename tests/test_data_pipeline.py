@@ -10,7 +10,7 @@ from src.data.dedup import dedup, jaccard, shingles
 from src.data.make_pilot import make_pilot
 from src.data.mask_pii import mask_pii
 from src.data.merge import clean_text, load_public, public_label
-from src.data.stats import dataset_stats, to_tex
+from src.data.stats import cue_figure, dataset_stats, to_tex
 
 
 @pytest.mark.parametrize("raw, masked", [
@@ -109,7 +109,18 @@ def test_stats_rows():
     pub = rows["Public (Tran et al., 2026)"]
     assert pub["msgs"] == 3 and pub["promo"] == 2 and pub["exact_dup_pct"] == 66.7
     assert pub["types"] is None
+    assert pub["url_pct_by_label"] == {"promo": 100.0, "scam": 100.0}
     assert to_tex(rows).count("\\\\") == 2
+
+
+def test_cue_figure(tmp_path):
+    pytest.importorskip("matplotlib")
+    rec = {"text": "a", "has_diacritics": False, "has_url": True, "scam_type": None}
+    kept = [{**rec, "id": "PUB-1", "label": "scam", "source": "PUB"},
+            {**rec, "id": "NEW-1", "label": "legitimate", "source": "NEW", "has_url": False}]
+    out = cue_figure(dataset_stats(kept, kept), tmp_path / "cues.pdf")
+    assert out.exists() and out.with_suffix(".png").exists()
+    assert cue_figure({}, tmp_path / "none.pdf") is None
 
 
 def test_make_pilot():

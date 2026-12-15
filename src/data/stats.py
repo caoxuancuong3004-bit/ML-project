@@ -1,10 +1,11 @@
-"""Dataset statistics -> Table 1 of the report.
+"""Dataset statistics -> Table 1 of the report, and the data-analysis figure.
 
 Owner: Phúc | Task: D13
-Usage: python -m src.data.stats
+Usage: python -m src.data.stats [--figure]
 In:  data/interim/merged.jsonl (before near-dedup), data/processed/messages.jsonl (after)
 Out: results/tables/dataset_stats.tex  (rows for Table 1, \\input{} into Overleaf)
-     results/tables/dataset_stats.json (same numbers + diacritic-free rate per label)
+     results/tables/dataset_stats.json (same numbers + diacritic-free and URL rate per label)
+     results/figures/data_cues.pdf (+ .png) with --figure (needs matplotlib)
 
 Rows: Public (raw), Public near-dedup, New (ours) near-dedup [if any].
 Columns: Msgs, Legit, Promo, Scam, No diac. %, URL %, Dup. % (exact duplicates, raw rows only),
@@ -30,6 +31,11 @@ def _pct(k: int, n: int) -> float:
     return round(100 * k / n, 1) if n else 0.0
 
 
+def _pct_by_label(records: list[dict], labels: Counter, flag) -> dict[str, float]:
+    return {lab: _pct(sum(bool(flag(r)) for r in records if r["label"] == lab), labels[lab])
+            for lab in LABELS if labels.get(lab)}
+
+
 def row_stats(records: list[dict], exact_dup: bool = False) -> dict:
     n = len(records)
     labels = Counter(r["label"] for r in records)
@@ -42,10 +48,8 @@ def row_stats(records: list[dict], exact_dup: bool = False) -> dict:
         "url_pct": _pct(sum(r["has_url"] for r in records), n),
         "types": ({t: sum(r["scam_type"] == t for r in typed) for t in SCAM_TYPES}
                   if scams and len(typed) == len(scams) else None),
-        "no_diac_pct_by_label": {
-            lab: _pct(sum(not r["has_diacritics"] for r in records if r["label"] == lab),
-                      labels.get(lab, 0)) for lab in LABELS if labels.get(lab)
-        },
+        "no_diac_pct_by_label": _pct_by_label(records, labels, lambda r: not r["has_diacritics"]),
+        "url_pct_by_label": _pct_by_label(records, labels, lambda r: r["has_url"]),
     }
     if exact_dup:
         seen, dups = set(), 0
@@ -99,11 +103,77 @@ def to_markdown(rows: dict[str, dict]) -> str:
     return "\n".join(out)
 
 
+# ------------------------------------------------------------------ figure (D13)
+# Same look as the robustness figure (src/eval/to_latex.py): the dataviz reference palette with
+# the sources in fixed slots (1 = Public, 2 = New), text in text inks, a hairline grid. The two
+# hues pass the palette validator (worst CVD ΔE 26.6); orange is under 3:1 on white, so every
+# bar carries its value (a printed figure has no tooltip or table view).
+SERIES = ("#257de0", "#f47230")
+TEXT, TEXT_2, GRID = "#191919", "#666666", "#e5e5e5"
+CUES = (("no_diac_pct_by_label", "No diacritics"), ("url_pct_by_label", "Contains a URL"))
+TICKS = {"legitimate": "Legit.", "promo": "Promo", "scam": "Scam"}
+FIGURE = paths.RESULTS / "figures" / "data_cues.pdf"
+
+
+def cue_figure(rows: dict[str, dict], out: str | Path = FIGURE) -> Path | None:
+    """Two panels, one bar per label and source: the share of messages typed without diacritics
+    and the share that contain a URL, on the near-deduplicated rows (the data the models see).
+    Drawn at one ICML column (3.25 in): fonts print at their size with width=\\columnwidth."""
+    srcs = [name for name in rows if name.endswith("near-dedup.")][: len(SERIES)]
+    if not srcs:
+        return None
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    bar, gap = 0.3, 0.04
+    fig, axes = plt.subplots(1, len(CUES), figsize=(3.25, 1.75 if len(srcs) > 1 else 1.5),
+                             sharey=True)
+    for ax, (key, title) in zip(axes, CUES, strict=True):
+        for i, (name, color) in enumerate(zip(srcs, SERIES, strict=False)):
+            dx = (i - (len(srcs) - 1) / 2) * (bar + gap)
+            for j, lab in enumerate(LABELS):
+                v = rows[name].get(key, {}).get(lab)
+                if v is None:  # no message with this label in this source
+                    continue
+                ax.bar(j + dx, v, width=bar, color=color, linewidth=0)
+                ax.text(j + dx, v + 2, f"{v:.0f}", ha="center", va="bottom", fontsize=6.5,
+                        color=TEXT_2)
+        ax.set_title(title, fontsize=8, color=TEXT, loc="left")
+        ax.set_xticks(range(len(LABELS)), [TICKS.get(lab, lab) for lab in LABELS])
+        ax.set_ylim(0, 112)
+        ax.set_yticks([0, 50, 100], ["0%", "50%", "100%"])
+        ax.grid(axis="y", color=GRID, linewidth=0.8)
+        ax.set_axisbelow(True)
+        for side in ("top", "right", "left"):
+            ax.spines[side].set_visible(False)
+        ax.spines["bottom"].set_color(GRID)
+        ax.tick_params(axis="x", colors=TEXT, labelsize=7, length=0)
+        ax.tick_params(axis="y", colors=TEXT_2, labelsize=7, length=0)
+    rect = (0, 0, 1, 1)
+    if len(srcs) > 1:  # a legend for two sources; one source is named in the caption
+        keys = [plt.Rectangle((0, 0), 1, 1, color=c) for c in SERIES[: len(srcs)]]
+        fig.legend(keys, [name.split(",")[0] for name in srcs], loc="lower center",
+                   ncol=len(srcs), fontsize=7, frameon=False, handlelength=0.9,
+                   labelcolor=TEXT)
+        rect = (0, 0.1, 1, 1)
+    fig.tight_layout(rect=rect)
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out)
+    fig.savefig(out.with_suffix(".png"), dpi=200)
+    plt.close(fig)
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--merged", default=str(paths.INTERIM / "merged.jsonl"))
     ap.add_argument("--messages", default=str(paths.MESSAGES))
     ap.add_argument("--out-dir", default=str(paths.TABLES))
+    ap.add_argument("--figure", action="store_true", help="also draw figures/data_cues.pdf")
+    ap.add_argument("--figure-out", default=str(FIGURE))
     args = ap.parse_args()
     rows = dataset_stats(list(read_jsonl(args.merged)), list(read_jsonl(args.messages)))
     out = Path(args.out_dir)
@@ -113,7 +183,10 @@ def main() -> None:
                                             encoding="utf-8")
     print(to_markdown(rows))
     for name, s in rows.items():
-        print(f"{name}: no-diacritics rate by label {s['no_diac_pct_by_label']}")
+        print(f"{name}: no-diacritics rate by label {s['no_diac_pct_by_label']}, "
+              f"URL rate by label {s['url_pct_by_label']}")
+    if args.figure:
+        print(f"figure -> {cue_figure(rows, args.figure_out)}")
 
 
 if __name__ == "__main__":
