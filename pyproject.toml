@@ -2,7 +2,7 @@
 name = "scam-vn"
 version = "0.0.1"
 description = "Detecting and categorizing Vietnamese scam messages (MV-PhoBERT)"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

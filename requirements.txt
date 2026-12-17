@@ -1,7 +1,8 @@
 # Core
 numpy>=1.26
 pandas>=2.1
-scikit-learn>=1.4
+# pinned: StratifiedGroupKFold(shuffle=True) gives other folds (splits, oof θ) in older versions
+scikit-learn==1.10.0    # needs Python >= 3.12
 scipy>=1.11
 pyyaml>=6.0
 tqdm>=4.66
@@ -16,7 +17,7 @@ py_vncorenlp>=0.1.4      # word segmentation, needs Java (M02)
 
 # Models (Cường)
 torch>=2.2
-transformers>=4.40
+transformers==5.27.0
 
 # Eval / reporting (Kiên)
 matplotlib>=3.8

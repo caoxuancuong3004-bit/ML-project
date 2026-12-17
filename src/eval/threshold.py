@@ -1,10 +1,10 @@
 """θ: on the fold's val set, the largest-TPR point with FPR <= 1%. Applied unchanged to all
 test sets of that fold. A message is flagged as scam iff p_scam >= θ.
 
-The classical baselines apply the same rule to out-of-fold train+val scores instead
-(eval.theta_source: oof in configs/baselines.yaml; see src.baselines.common): with ~125 val
-negatives, 1% FPR allows a single false positive, so one hard or mislabeled val negative can push
-θ far up (v0 fold 3: SVM recall 0.17 at θ, PR-AUC 0.99).
+All models use val, so their F1 is comparable. With ~125 val negatives, 1% FPR allows a single
+false positive, so one hard or mislabeled val negative can push θ far up (v0 fold 3: SVM recall
+0.17 at θ, PR-AUC 0.99): always report PR-AUC too. The baselines can also apply the rule to
+out-of-fold train+val scores (eval.theta_source: oof; see src.baselines.common).
 
 Owner: Kiên | Task: E01
 """
