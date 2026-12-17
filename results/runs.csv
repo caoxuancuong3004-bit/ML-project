@@ -54,3 +54,43 @@ date,who,git_hash,model,config,split,fold,seed,val_macro_f1,test_macro_f1,notes
 2026-12-16,hakien110,8de2282,mvphobert,configs/mvphobert.yaml,cv5,2,42,0.9633,0.9163,theta=0.8669 best_epoch=3 lambda=1.0 overrides=['model.type_head=false']
 2026-12-16,hakien110,8de2282,mvphobert,configs/mvphobert.yaml,cv5,3,42,0.8539,0.8431,theta=0.9336 best_epoch=2 lambda=1.0 overrides=['model.type_head=false']
 2026-12-16,hakien110,8de2282,mvphobert,configs/mvphobert.yaml,cv5,4,42,0.9401,0.9449,theta=0.9519 best_epoch=3 lambda=1.0 overrides=['model.type_head=false']
+2026-12-18,hakien110,358e2a2,rules,configs/baselines.yaml,cv5,0,42,0.6431,0.6730,theta=0.5000 theta_source=fixed target=y
+2026-12-18,hakien110,358e2a2,rules,configs/baselines.yaml,cv5,1,42,0.6998,0.6279,theta=0.5000 theta_source=fixed target=y
+2026-12-18,hakien110,358e2a2,rules,configs/baselines.yaml,cv5,2,42,0.5988,0.6461,theta=0.5000 theta_source=fixed target=y
+2026-12-18,hakien110,358e2a2,rules,configs/baselines.yaml,cv5,3,42,0.6617,0.6544,theta=0.5000 theta_source=fixed target=y
+2026-12-18,hakien110,358e2a2,rules,configs/baselines.yaml,cv5,4,42,0.6653,0.6545,theta=0.5000 theta_source=fixed target=y
+2026-12-18,hakien110,358e2a2,nb_word,configs/baselines.yaml,cv5,0,42,0.8249,0.8339,theta=0.7332 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,nb_word,configs/baselines.yaml,cv5,1,42,0.9401,0.8710,theta=0.5745 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,nb_word,configs/baselines.yaml,cv5,2,42,0.8724,0.8362,theta=0.6891 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,nb_word,configs/baselines.yaml,cv5,3,42,0.8471,0.8262,theta=0.7924 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,nb_word,configs/baselines.yaml,cv5,4,42,0.7548,0.7531,theta=0.8213 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,lr_word,configs/baselines.yaml,cv5,0,42,0.8539,0.8329,theta=0.8779 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,lr_word,configs/baselines.yaml,cv5,1,42,0.9633,0.9271,theta=0.6695 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,lr_word,configs/baselines.yaml,cv5,2,42,0.9401,0.8768,theta=0.7830 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,lr_word,configs/baselines.yaml,cv5,3,42,0.7548,0.7532,theta=0.9297 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,lr_word,configs/baselines.yaml,cv5,4,42,0.9401,0.9014,theta=0.7480 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,svm_word,configs/baselines.yaml,cv5,0,42,0.8249,0.8249,theta=0.6574 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,svm_word,configs/baselines.yaml,cv5,1,42,0.9557,0.9103,theta=0.5878 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,svm_word,configs/baselines.yaml,cv5,2,42,0.9392,0.8830,theta=0.5936 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,svm_word,configs/baselines.yaml,cv5,3,42,0.7611,0.7046,theta=0.7075 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,svm_word,configs/baselines.yaml,cv5,4,42,0.9486,0.9387,theta=0.5242 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,nb_char,configs/baselines.yaml,cv5,0,42,0.8813,0.8453,theta=0.6766 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,nb_char,configs/baselines.yaml,cv5,1,42,0.9228,0.8600,theta=0.6694 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,nb_char,configs/baselines.yaml,cv5,2,42,0.9058,0.8672,theta=0.4982 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,nb_char,configs/baselines.yaml,cv5,3,42,0.7875,0.7846,theta=0.8669 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,nb_char,configs/baselines.yaml,cv5,4,42,0.8745,0.8654,theta=0.6589 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,lr_char,configs/baselines.yaml,cv5,0,42,0.9401,0.9076,theta=0.8368 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,lr_char,configs/baselines.yaml,cv5,1,42,0.9708,0.9376,theta=0.6394 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,lr_char,configs/baselines.yaml,cv5,2,42,0.9633,0.9173,theta=0.7634 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,lr_char,configs/baselines.yaml,cv5,3,42,0.6950,0.6471,theta=0.9688 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,lr_char,configs/baselines.yaml,cv5,4,42,0.9557,0.9465,theta=0.6874 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,svm_char,configs/baselines.yaml,cv5,0,42,0.9401,0.9204,theta=0.6108 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,svm_char,configs/baselines.yaml,cv5,1,42,0.9783,0.9494,theta=0.5204 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,svm_char,configs/baselines.yaml,cv5,2,42,0.9557,0.9232,theta=0.5823 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,svm_char,configs/baselines.yaml,cv5,3,42,0.6821,0.5726,theta=0.7390 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,svm_char,configs/baselines.yaml,cv5,4,42,0.9708,0.9415,theta=0.5204 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,svm_char_url,configs/baselines.yaml,cv5,0,42,0.9401,0.9132,theta=0.6523 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,svm_char_url,configs/baselines.yaml,cv5,1,42,0.9783,0.9440,theta=0.6128 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,svm_char_url,configs/baselines.yaml,cv5,2,42,0.9783,0.9406,theta=0.5344 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,svm_char_url,configs/baselines.yaml,cv5,3,42,0.8655,0.8855,theta=0.7084 theta_source=val target=y
+2026-12-18,hakien110,358e2a2,svm_char_url,configs/baselines.yaml,cv5,4,42,0.9633,0.9384,theta=0.5210 theta_source=val target=y
