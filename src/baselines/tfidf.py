@@ -39,7 +39,9 @@ def _make_clf(kind: str, seed: int, balanced: bool, params: dict):
         return LogisticRegression(**reg, class_weight=cw,
                                   max_iter=int(params.get("max_iter", 3000)), random_state=seed)
     if kind == "svm":
-        return LinearSVC(C=float(params.get("C", 1.0)), class_weight=cw, random_state=seed)
+        # liblinear's default of 1000 iterations is not enough on some folds
+        return LinearSVC(C=float(params.get("C", 1.0)), class_weight=cw,
+                         max_iter=int(params.get("max_iter", 50000)), random_state=seed)
     raise ValueError(f"unknown model {kind!r} (nb | lr | svm)")
 
 

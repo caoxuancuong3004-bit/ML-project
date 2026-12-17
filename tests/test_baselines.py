@@ -106,3 +106,19 @@ def test_theta_source(tmp_path):
     assert len(calls) == 5 and not np.isnan(p).any()
     pairs = [{f"l{2 * g}", f"s{2 * g + 1}"} for g in range(10)]
     assert all(len(c & pair) != 1 for c in calls for pair in pairs)  # groups never split
+
+
+def test_baselines_use_the_same_theta_rule_as_train():
+    from src.train import load_config
+
+    assert load_config("configs/baselines.yaml", None)["eval"]["theta_source"] == "val"
+
+
+def test_set_seed_configures_cublas(monkeypatch):
+    import os
+
+    from src.common.seed import set_seed
+
+    monkeypatch.delenv("CUBLAS_WORKSPACE_CONFIG", raising=False)
+    set_seed(1)
+    assert os.environ["CUBLAS_WORKSPACE_CONFIG"] == ":4096:8"

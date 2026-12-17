@@ -2,10 +2,11 @@
 prediction CSVs for every test set that exists, and one results/runs.csv line per fold.
 
 θ (eval.theta_source):
-  "oof" (configs/baselines.yaml): the 1%-FPR rule on out-of-fold scores of the fold's train+val
-        (5 inner folds grouped by dup_cluster). ~1.2k negatives instead of val's ~125, so θ is
-        not set by one or two hard (or mislabeled) val negatives. Cheap for these models.
-  "val": the same rule on val only (what src.train does).
+  "val" (configs/baselines.yaml): the 1%-FPR rule on val, exactly what src.train does. Every model
+        in a results table must use the same source, and oof is too costly for PhoBERT. With
+        ~125 val negatives θ is noisy, so report the threshold-free PR-AUC next to F1.
+  "oof": the same rule on out-of-fold scores of the fold's train+val (5 inner folds grouped by
+        dup_cluster, ~1.2k negatives): steadier, but only comparable between baselines.
 
 Owner: Kiên | Task: E03, E04 (E07 runs them over all folds)
 Data paths, splits, test sets and the run log are the same as src.train uses.
