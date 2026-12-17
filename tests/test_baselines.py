@@ -122,3 +122,16 @@ def test_set_seed_configures_cublas(monkeypatch):
     monkeypatch.delenv("CUBLAS_WORKSPACE_CONFIG", raising=False)
     set_seed(1)
     assert os.environ["CUBLAS_WORKSPACE_CONFIG"] == ":4096:8"
+
+
+def test_grid_skips_cross_source_without_its_split(tmp_path, monkeypatch, capsys):
+    from src import run_grid
+
+    monkeypatch.setattr(run_grid.paths, "SPLITS", tmp_path)
+    run_grid.main(["--only", "mvphobert", "--force", "--dry-run"])
+    out = capsys.readouterr().out
+    assert "1 cross-source runs skipped" in out and "--split cross_source" not in out
+    assert out.count("--split cv5") == 5
+    (tmp_path / "cross_source.json").write_text("{}")
+    run_grid.main(["--only", "mvphobert", "--force", "--dry-run"])
+    assert capsys.readouterr().out.count("--split cross_source") == 1

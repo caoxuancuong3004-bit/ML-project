@@ -105,6 +105,11 @@ def main(argv=None) -> None:
     ap.add_argument("--set", dest="sets", action="append", default=[], metavar="KEY=VALUE")
     a = ap.parse_args(argv)
     cmds = plan(a.only, a.nice, a.force, a.sets)
+    if not (paths.SPLITS / "cross_source.json").exists():  # v0 (public data only) has no NEW test
+        n = len(cmds)
+        cmds = [c for c in cmds if "cross_source" not in c]
+        if len(cmds) < n:
+            print(f"no cross_source.json: {n - len(cmds)} cross-source runs skipped")
     for i, cmd in enumerate(cmds, 1):
         print(f"[{i}/{len(cmds)}] {' '.join(cmd[1:])}", flush=True)
         if not a.dry_run:
