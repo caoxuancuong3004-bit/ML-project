@@ -20,31 +20,59 @@
     "exact_dup_pct": 13.0
   },
   "Public, near-dedup.": {
-    "msgs": 2173,
-    "legitimate": 1406,
-    "promo": 163,
-    "scam": 604,
-    "no_diac_pct": 52.5,
-    "url_pct": 56.6,
+    "msgs": 2166,
+    "legitimate": 1414,
+    "promo": 179,
+    "scam": 573,
+    "no_diac_pct": 52.4,
+    "url_pct": 56.8,
     "types": {
       "bank": 64,
-      "delivery": 22,
-      "telecom_gov": 66,
-      "loan": 37,
-      "gambling": 128,
-      "job": 52,
-      "prize": 97,
-      "other": 138
+      "delivery": 21,
+      "telecom_gov": 67,
+      "loan": 36,
+      "gambling": 189,
+      "job": 53,
+      "prize": 32,
+      "other": 111
     },
     "no_diac_pct_by_label": {
-      "legitimate": 63.9,
-      "promo": 12.3,
-      "scam": 36.8
+      "legitimate": 64.1,
+      "promo": 12.8,
+      "scam": 35.8
     },
     "url_pct_by_label": {
-      "legitimate": 45.0,
-      "promo": 85.9,
-      "scam": 76.0
+      "legitimate": 45.1,
+      "promo": 83.2,
+      "scam": 77.5
+    }
+  },
+  "New (ours), near-dedup.": {
+    "msgs": 34,
+    "legitimate": 12,
+    "promo": 16,
+    "scam": 6,
+    "no_diac_pct": 58.8,
+    "url_pct": 44.1,
+    "types": {
+      "bank": 1,
+      "delivery": 0,
+      "telecom_gov": 1,
+      "loan": 0,
+      "gambling": 3,
+      "job": 0,
+      "prize": 0,
+      "other": 1
+    },
+    "no_diac_pct_by_label": {
+      "legitimate": 66.7,
+      "promo": 56.2,
+      "scam": 50.0
+    },
+    "url_pct_by_label": {
+      "legitimate": 8.3,
+      "promo": 62.5,
+      "scam": 66.7
     }
   }
 }

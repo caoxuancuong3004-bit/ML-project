@@ -49,7 +49,9 @@ def build(version: str, raw_dir: Path = paths.RAW, new_labels: str | None = None
     if errs:
         raise RuntimeError("split leakage: " + "; ".join(errs))
 
-    write_jsonl(interim / "merged.jsonl", recs)
+    # merged.jsonl also lists the dropped (unreadable) messages, flagged, so Table 1's raw row
+    # still describes the released file
+    write_jsonl(interim / "merged.jsonl", recs + counts.get("dropped", []))
     write_jsonl(interim / "dedup_conflicts.jsonl", conflicts)
     write_jsonl(processed / "messages.jsonl", kept)
     write_json(splits_dir / "cv5.json", cv5)

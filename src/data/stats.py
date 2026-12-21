@@ -61,9 +61,22 @@ def row_stats(records: list[dict], exact_dup: bool = False) -> dict:
     return st
 
 
+def as_released(r: dict) -> dict:
+    """A PUB record with the label of the released file ([QC] ads as promo), no type: the raw
+    row describes the data as published, before our re-check and adjudication."""
+    if r.get("orig_label") is None:
+        return r
+    if int(r["orig_label"]) == 1:
+        label = "scam"
+    else:
+        label = "promo" if "[QC]" in r["text"] else "legitimate"
+    return {**r, "label": label, "y": int(label == "scam"), "scam_type": None}
+
+
 def dataset_stats(merged: list[dict], kept: list[dict]) -> dict[str, dict]:
+    raw_pub = [as_released(r) for r in merged if r["source"] == "PUB"]
     rows = {
-        "Public (Tran et al., 2026)": row_stats([r for r in merged if r["source"] == "PUB"], True),
+        "Public (Tran et al., 2026)": row_stats(raw_pub, True),
         "Public, near-dedup.": row_stats([r for r in kept if r["source"] == "PUB"]),
     }
     new = [r for r in kept if r["source"] == "NEW"]

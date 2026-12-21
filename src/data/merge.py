@@ -151,8 +151,12 @@ def load_public(path: str | Path, types: dict[str, tuple[str, str]] | None = Non
                 log.warning("type given for non-scam %s ignored", id_)
         if id_ in adjudicated:
             adj_label, adj_type = adjudicated[id_]
-            if adj_label == "drop":
+            if adj_label == "drop":  # kept aside for Table 1's raw row, never modeled
                 counts["dropped_unreadable"] = counts.get("dropped_unreadable", 0) + 1
+                counts.setdefault("dropped", []).append(_record(
+                    id_, text, public_label(row.label, text), None, "PUB", "public_tran2026",
+                    orig_label=int(row.label), orig_id=row.message_id,
+                    orig_date=_iso_date(row.date), dropped="unreadable"))
                 continue
             if adj_label != label:
                 counts["relabeled"] = counts.get("relabeled", 0) + 1
