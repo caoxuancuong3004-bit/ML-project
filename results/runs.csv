@@ -179,3 +179,17 @@ date,who,git_hash,model,config,split,fold,seed,val_macro_f1,test_macro_f1,notes
 2026-12-21,Do Dinh Phuc,87b3cf5,phobert_only,configs/phobert_only.yaml,cv5,4,42,0.9624,0.9451,theta=0.9887 best_epoch=4 lambda=1.0 overrides=['model.revision=refs/pr/3']
 2026-12-21,Do Dinh Phuc,87b3cf5,mvphobert,configs/mvphobert.yaml,cross_source,0,42,0.8585,0.7167,theta=0.8873 best_epoch=0 lambda=1.0 overrides=['model.revision=refs/pr/3']
 2026-12-21,Do Dinh Phuc,87b3cf5,phobert_only,configs/phobert_only.yaml,cross_source,0,42,0.8426,0.7167,theta=0.9944 best_epoch=1 lambda=1.0 overrides=['model.revision=refs/pr/3']
+2026-12-21,Do Dinh Phuc,53552ba,phobert_only_no_aug,configs/phobert_only.yaml,cv5,0,42,0.9855,0.9675,"theta=0.7171 best_epoch=1 lambda=1.0 overrides=['augment.enabled=false', 'model.revision=refs/pr/3']"
+2026-12-21,Do Dinh Phuc,53552ba,phobert_only_no_aug,configs/phobert_only.yaml,cv5,1,42,0.9781,0.9567,"theta=0.9105 best_epoch=2 lambda=1.0 overrides=['augment.enabled=false', 'model.revision=refs/pr/3']"
+2026-12-21,Do Dinh Phuc,53552ba,phobert_only_no_aug,configs/phobert_only.yaml,cv5,2,42,0.8390,0.8468,"theta=0.9991 best_epoch=1 lambda=1.0 overrides=['augment.enabled=false', 'model.revision=refs/pr/3']"
+2026-12-21,Do Dinh Phuc,53552ba,phobert_only_no_aug,configs/phobert_only.yaml,cv5,3,42,0.8887,0.8472,"theta=0.9986 best_epoch=1 lambda=1.0 overrides=['augment.enabled=false', 'model.revision=refs/pr/3']"
+2026-12-21,Do Dinh Phuc,53552ba,phobert_only_no_aug,configs/phobert_only.yaml,cv5,4,42,0.9781,0.9647,"theta=0.7733 best_epoch=3 lambda=1.0 overrides=['augment.enabled=false', 'model.revision=refs/pr/3']"
+2026-12-21,Do Dinh Phuc,53552ba,mvphobert_no_char,configs/ablations/no_char.yaml,cv5,0,42,0.9552,0.9301,theta=0.7107 best_epoch=3 lambda=1.0 overrides=['model.revision=refs/pr/3']
+2026-12-21,Do Dinh Phuc,53552ba,mvphobert_no_char,configs/ablations/no_char.yaml,cv5,1,42,0.8613,0.8651,theta=0.9394 best_epoch=2 lambda=1.0 overrides=['model.revision=refs/pr/3']
+2026-12-21,Do Dinh Phuc,53552ba,mvphobert_no_char,configs/ablations/no_char.yaml,cv5,2,42,0.8185,0.7753,theta=0.9911 best_epoch=2 lambda=1.0 overrides=['model.revision=refs/pr/3']
+2026-12-21,Do Dinh Phuc,e024120,svm_char_url_aug,configs/baselines.yaml,cv5,0,42,0.9855,0.9557,theta=0.4818 theta_source=val target=y augment=1 copy
+2026-12-21,Do Dinh Phuc,e024120,svm_char_url_aug,configs/baselines.yaml,cv5,1,42,0.9706,0.9571,theta=0.4854 theta_source=val target=y augment=1 copy
+2026-12-21,Do Dinh Phuc,e024120,svm_char_url_aug,configs/baselines.yaml,cv5,2,42,0.9624,0.9458,theta=0.5887 theta_source=val target=y augment=1 copy
+2026-12-21,Do Dinh Phuc,e024120,svm_char_url_aug,configs/baselines.yaml,cv5,3,42,0.9466,0.8965,theta=0.6626 theta_source=val target=y augment=1 copy
+2026-12-21,Do Dinh Phuc,e024120,svm_char_url_aug,configs/baselines.yaml,cv5,4,42,0.9474,0.9576,theta=0.5764 theta_source=val target=y augment=1 copy
+2026-12-21,Do Dinh Phuc,e024120,svm_char_url_aug,configs/baselines.yaml,cross_source,0,42,0.9571,0.8828,theta=0.5472 theta_source=val target=y augment=1 copy

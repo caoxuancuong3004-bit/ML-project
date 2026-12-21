@@ -24,13 +24,15 @@ from src.common.schema import SCAM_TYPES
 
 ORDER = (
     "rules", "nb_word", "lr_word", "svm_word", "nb_char", "lr_char", "svm_char", "svm_char_url",
+    "svm_char_url_aug",
     "phobert_only_no_aug", "phobert_only", "mvphobert", "mvphobert_no_char", "mvphobert_no_url",
     "mvphobert_no_aug", "mvphobert_single_task",
 )
 DISPLAY = {
     "rules": "Rules", "nb_word": "NB (word)", "lr_word": "LR (word)", "svm_word": "SVM (word)",
     "nb_char": "NB (char)", "lr_char": "LR (char)", "svm_char": "SVM (char)",
-    "svm_char_url": "SVM (char) + URL", "phobert_only_no_aug": "PhoBERT",
+    "svm_char_url": "SVM (char) + URL",
+    "svm_char_url_aug": "SVM (char) + URL + aug", "phobert_only_no_aug": "PhoBERT",
     "phobert_only": "PhoBERT + aug", "mvphobert": "MV-PhoBERT",
     "mvphobert_no_char": "\\quad $-$ char", "mvphobert_no_url": "\\quad $-$ URL",
     "mvphobert_no_aug": "\\quad $-$ aug", "mvphobert_single_task": "\\quad $-$ type head",
