@@ -223,6 +223,20 @@ class Featurizer:
         return b
 
 
+def _device(tr: dict):
+    """CUDA (Colab), else Apple-silicon MPS, else CPU; `train.cpu: true` forces CPU. MPS runs in
+    fp32 (fp16/AMP is CUDA-only here)."""
+    import torch
+
+    if tr.get("cpu"):
+        return torch.device("cpu")
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
+
+
 def _to_device(batch: dict, device) -> dict:
     out = {}
     for k, v in batch.items():
@@ -343,6 +357,7 @@ def build_model(cfg: dict, char_vocab_size: int):
         char_filters=int(ch.get("filters", 64)),
         url_in=int(url.get("in_dim", 12)), url_out=int(url.get("out_dim", 32)),
         fusion_dim=int(m.get("fusion_dim", 256)), dropout=float(m.get("dropout", 0.1)),
+        revision=m.get("revision"),
     )
 
 
@@ -395,7 +410,7 @@ def train(
         it.update(y=y, c=c)
 
     # ---------------------------------------------------------------- model
-    device = torch.device("cuda" if torch.cuda.is_available() and not tr.get("cpu") else "cpu")
+    device = _device(tr)
     model = build_model(cfg, len(feat.vocab)).to(device)
     amp = bool(tr.get("fp16", False)) and device.type == "cuda"
 

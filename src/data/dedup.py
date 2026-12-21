@@ -5,8 +5,10 @@ MinHash LSH proposes candidate pairs; every pair is verified with the exact Jacc
 joins them into clusters. One representative per cluster is kept:
   1. prefer PUB over NEW (so a NEW message that near-duplicates PUB never reaches the
      cross-source test set),
-  2. among those, a member with the cluster's majority label,
-  3. then the smallest id.
+  2. then a member a person reviewed (`prefer`: the type re-check and adjudication covered one
+     representative per cluster, so their label and type win over unreviewed copies),
+  3. then a member with the cluster's majority label,
+  4. then the smallest id.
 Clusters whose members disagree on the label are returned as conflicts (for adjudication).
 """
 
@@ -76,7 +78,7 @@ def cluster_near_duplicates(records: list[dict], threshold: float = JACCARD_THRE
 
 
 def dedup(
-    records: list[dict], threshold: float = JACCARD_THRESHOLD
+    records: list[dict], threshold: float = JACCARD_THRESHOLD, prefer: frozenset | set = frozenset()
 ) -> tuple[list[dict], list[dict]]:
     """Return (kept representatives with dup_cluster/dup_size set, label conflicts)."""
     cid = cluster_near_duplicates(records, threshold)
@@ -88,7 +90,8 @@ def dedup(
     for c, ms in members.items():
         labels = Counter(m["label"] for m in ms)
         majority = labels.most_common(1)[0][0]
-        rep = min(ms, key=lambda m: (m["source"] != "PUB", m["label"] != majority, m["id"]))
+        rep = min(ms, key=lambda m: (m["source"] != "PUB", m["id"] not in prefer,
+                                     m["label"] != majority, m["id"]))
         kept.append({**rep, "dup_cluster": c, "dup_size": len(ms)})
         if len(labels) > 1:
             conflicts.append({

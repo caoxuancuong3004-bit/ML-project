@@ -57,7 +57,14 @@ def load_tokenizer(pretrained: str):
     return AutoTokenizer.from_pretrained(pretrained, use_fast=False)
 
 
-def load_encoder(pretrained: str, max_subwords: int = 256) -> nn.Module:
+def load_encoder(
+    pretrained: str, max_subwords: int = 256, revision: str | None = None
+) -> nn.Module:
+    """`revision` picks a Hub revision of `pretrained`. vinai/phobert-base's main branch has only a
+    legacy (non-zip) pytorch_model.bin, which torch >= 2.6 refuses to load with weights_only=True;
+    refs/pr/3 (SFconvertbot) holds the same weights as model.safetensors. Use refs/pr/3, not
+    refs/pr/9: #9 stores the word embeddings only under lm_head.decoder.weight, so an encoder-only
+    load leaves them randomly initialised."""
     from transformers import AutoModel, RobertaConfig, RobertaModel
 
     if pretrained == TINY:
@@ -67,7 +74,7 @@ def load_encoder(pretrained: str, max_subwords: int = 256) -> nn.Module:
             max_position_embeddings=max_subwords + 2, pad_token_id=1,
         )
         return RobertaModel(cfg, add_pooling_layer=False)
-    return AutoModel.from_pretrained(pretrained, add_pooling_layer=False)
+    return AutoModel.from_pretrained(pretrained, add_pooling_layer=False, revision=revision)
 
 
 # ------------------------------------------------------------------ model ----
@@ -88,6 +95,7 @@ class MVPhoBERT(nn.Module):
         fusion_dim: int = FUSION_DIM,
         dropout: float = 0.1,
         encoder: nn.Module | None = None,
+        revision: str | None = None,
     ):
         super().__init__()
         bad = set(branches) - set(BRANCHES)
@@ -97,7 +105,8 @@ class MVPhoBERT(nn.Module):
         self.n_types = n_types
         d = 0
         if "ctx" in self.branches:
-            self.ctx = encoder if encoder is not None else load_encoder(pretrained, max_subwords)
+            self.ctx = encoder if encoder is not None else load_encoder(
+                pretrained, max_subwords, revision)
             d += self.ctx.config.hidden_size
         if "char" in self.branches:
             self.char = CharCNN(char_vocab_size, char_emb, char_widths, char_filters)

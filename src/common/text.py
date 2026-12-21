@@ -19,6 +19,14 @@ def normalize_text(text: str) -> str:
     return _BLANK_LINES.sub("\n", text).strip()
 
 
+def fold_text(text: str) -> str:
+    """NFKC, lowercase, đ -> d, combining marks dropped: 'Đơn HÀNG' -> 'don hang'.
+    For keyword matching only (thuế and thuê both become 'thue'); never feed it to a model."""
+    text = unicodedata.normalize("NFKC", str(text))  # 𝙉𝙝 -> Nh, ｆｕｌｌ-width -> ascii
+    text = unicodedata.normalize("NFD", text.replace("đ", "d").replace("Đ", "D"))
+    return "".join(c for c in text if not unicodedata.combining(c)).lower()
+
+
 def has_diacritics(text: str) -> bool:
     """True if the text has any Vietnamese/Latin diacritic (combining mark U+0300-U+036F) or đ/Đ.
     Variation selectors and emoji modifiers do not count."""
