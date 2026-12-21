@@ -1,0 +1,33 @@
+{
+  "n": 50,
+  "label_agreement": 0.92,
+  "label_kappa": 0.6621621621621622,
+  "label_confusion": {
+    "rows=a, cols=b": [
+      "legitimate",
+      "promo",
+      "scam"
+    ],
+    "matrix": [
+      [
+        2,
+        1,
+        3
+      ],
+      [
+        0,
+        2,
+        0
+      ],
+      [
+        0,
+        0,
+        42
+      ]
+    ]
+  },
+  "binary_kappa": 0.736842105263158,
+  "n_both_scam": 42,
+  "type_agreement": 0.9047619047619048,
+  "type_kappa": 0.8804270462633452
+}
