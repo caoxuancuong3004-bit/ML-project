@@ -357,6 +357,7 @@ def build_model(cfg: dict, char_vocab_size: int):
         char_filters=int(ch.get("filters", 64)),
         url_in=int(url.get("in_dim", 12)), url_out=int(url.get("out_dim", 32)),
         fusion_dim=int(m.get("fusion_dim", 256)), dropout=float(m.get("dropout", 0.1)),
+        revision=m.get("revision"),
     )
 
 
