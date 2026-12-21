@@ -15,6 +15,7 @@ Data paths, splits, test sets and the run log are the same as src.train uses.
 from __future__ import annotations
 
 import datetime as dt
+import random
 from collections.abc import Callable
 from pathlib import Path
 
@@ -65,13 +66,25 @@ def oof_scores(fit: Fitter, texts: list[str], y: np.ndarray, types: list, groups
 def run_baseline(name: str, fit: Fitter, cfg: dict, splits=("cv5", "cross_source"),
                  folds: list[str] | None = None, target: str = "y",
                  fixed_theta: float | None = None, results_dir: str | Path | None = None,
-                 config_path: str = "", verbose: bool = True) -> list[dict]:
+                 config_path: str = "", verbose: bool = True,
+                 augment: dict | None = None) -> list[dict]:
     """Train/score one baseline on every requested split and fold. Returns one summary per fold.
 
     target="orig_label": Tran et al.'s binary label (pipeline check; NEW messages are skipped).
     fixed_theta: use this θ instead of the 1%-FPR rule (the rules baseline is a fixed rule).
+    augment: an `augment:` block like configs/mvphobert.yaml's. If enabled, each training message
+        gets one perturbed copy (src.train.Augmenter, random.Random(seed + fold index)); the
+        validation and test messages are never perturbed.
     """
-    from src.train import _data_paths, _git_hash, _who, append_run, load_split, load_testset
+    from src.train import (
+        Augmenter,
+        _data_paths,
+        _git_hash,
+        _who,
+        append_run,
+        load_split,
+        load_testset,
+    )
 
     log = print if verbose else (lambda *a, **k: None)
     results = Path(results_dir) if results_dir else paths.RESULTS
@@ -91,6 +104,8 @@ def run_baseline(name: str, fit: Fitter, cfg: dict, splits=("cv5", "cross_source
         raise ValueError(f"eval.theta_source must be one of {THETA_SOURCES}, got {source!r}")
     if fixed_theta is not None:
         source = "fixed"
+    seed = int(cfg.get("seed", 42))
+    aug = Augmenter({"augment": augment}) if augment and augment.get("enabled") else None
     out = []
     for split in splits:
         for fold in folds or fold_keys(cfg, split):
@@ -104,8 +119,14 @@ def run_baseline(name: str, fit: Fitter, cfg: dict, splits=("cv5", "cross_source
             def type_of(i):
                 return messages[i].get("scam_type") if target == "y" else None
 
-            predict = fit([messages[i]["text"] for i in tr], np.array([y_of(i) for i in tr]),
-                          [type_of(i) for i in tr])
+            tr_texts = [messages[i]["text"] for i in tr]
+            tr_y = [y_of(i) for i in tr]
+            tr_types = [type_of(i) for i in tr]
+            if aug is not None:
+                rng = random.Random(seed + int(fold))
+                tr_texts = tr_texts + [aug(t, rng) for t in tr_texts]
+                tr_y, tr_types = tr_y + tr_y, tr_types + tr_types
+            predict = fit(tr_texts, np.array(tr_y), tr_types)
             p_va, _ = predict([messages[i]["text"] for i in va])
             y_va = [y_of(i) for i in va]
             if source == "fixed":
@@ -144,7 +165,8 @@ def run_baseline(name: str, fit: Fitter, cfg: dict, splits=("cv5", "cross_source
                         "split": split, "fold": fold, "seed": cfg.get("seed", 42),
                         "val_macro_f1": f"{summ['val_macro_f1']:.4f}",
                         "test_macro_f1": f"{clean:.4f}",
-                        "notes": f"theta={theta:.4f} theta_source={source} target={target}"},
+                        "notes": f"theta={theta:.4f} theta_source={source} target={target}"
+                                 + (" augment=1 copy" if aug is not None else "")},
                        results / "runs.csv")
             log(f"[{name}] {split} fold={fold} θ={theta:.4f} val={summ['val_macro_f1']:.4f} "
                 + " ".join(f"{k}={v:.4f}" for k, v in summ["test"].items()))

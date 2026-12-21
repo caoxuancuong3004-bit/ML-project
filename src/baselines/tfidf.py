@@ -155,7 +155,7 @@ def run(config_path: str = "configs/baselines.yaml", only: list[str] | None = No
             theta = None
         out[name] = run_baseline(name + suffix, fit, cfg, target=target, fixed_theta=theta,
                                  results_dir=results_dir, config_path=str(config_path),
-                                 verbose=verbose)
+                                 verbose=verbose, augment=spec.get("augment"))
     return out
 
 

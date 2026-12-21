@@ -18,6 +18,9 @@ runs:
   - {name: lr_char, view: char, model: lr}
   - {name: svm_char, view: char, model: svm}
   - {name: svm_char_url, view: char, model: svm, url_features: true}
+  # Detection only; one perturbed copy of each training message, with MV-PhoBERT's edit rates.
+  - {name: svm_char_url_aug, view: char, model: svm, url_features: true, type_head: false,
+     augment: {enabled: true, p_strip_diacritics: 0.5, p_obfuscate: 0.3}}
 eval:
   max_fpr: 0.01
   theta_source: val        # same rule as src.train, so all models are comparable; oof = steadier
