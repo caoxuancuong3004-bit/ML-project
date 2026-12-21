@@ -16,6 +16,7 @@ from src.data.stats import cue_figure, dataset_stats, to_tex
 @pytest.mark.parametrize("raw, masked", [
     ("Goi 0912 345 678 hoac 0987654321", "Goi [NUMBER] hoac [NUMBER]"),
     ("Nhan 500.000d luc 10:30 ngay 12/05/2026", "Nhan [MONEY] luc [TIME] ngay [DATE]"),
+    ("Livestream ngay 10/12/2026. Tran trong!", "Livestream ngay [DATE]. Tran trong!"),
     ("Chuyen 2tr vao STK 1903456789012", "Chuyen [MONEY] vao STK [NUMBER]"),
     ("email abc.de@gmail.com nhe", "email [EMAIL] nhe"),
     ("VND 1,500,000 phi 50k", "[MONEY] phi [MONEY]"),

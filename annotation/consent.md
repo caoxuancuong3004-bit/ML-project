@@ -26,6 +26,15 @@ Task D03 · owner Phúc. This fills the "consent procedure: –" gap in D3 §3.2
 ## 4. Storage, use and retention
 
 - Raw screenshots stay on the collector's device or in the restricted Drive folder `raw_screens/`, and are **deleted right after transcription**.
+- **AI transcription.** Screenshots may be transcribed with Claude, Anthropic's AI assistant: it
+  types the text, masks it (`mask_pii`), defangs links and prepares the sheet rows; a person still
+  checks every row by hand. Screenshots from our own phones and from published pages need no extra
+  consent. A volunteer's screenshots go to Claude **only if they ticked the second box in §5**
+  (record it as `ai_ok` = yes in `consent_log`); otherwise the collector types them by hand.
+  Before sending, crop out what is not needed (the volunteer's own name and number, other chats).
+  Do volunteer batches in a separate Claude session and delete that session once the rows are in
+  the sheet, so no copy of a screenshot stays in the chat history. Anyone who agreed under the
+  earlier text (one box only) must see this version before their screenshots go to Claude.
 - Consent answers are stored in a restricted Drive folder, **never in git**.
 - Only masked text goes into `data/raw/new_messages.csv` (Drive). Git holds code and documents only.
 - Use is limited to this course project (COMP3020, VinUni, Fall 2026). Any public release of the data would need a new decision by the team and the instructors.
@@ -42,10 +51,18 @@ Task D03 · owner Phúc. This fills the "consent procedure: –" gap in D3 §3.2
 > - Chúng tôi **xóa mọi thông tin cá nhân** (tên, số điện thoại, số tài khoản, số CCCD, địa chỉ)
 >   trước khi lưu. Ảnh chụp màn hình sẽ bị xóa ngay sau khi chép lại nội dung.
 > - Dữ liệu chỉ dùng cho môn học này và được lưu trong thư mục giới hạn quyền truy cập.
+> - Để chép lại nội dung và che thông tin cá nhân, nhóm có thể dùng **Claude**, trợ lý trí tuệ
+>   nhân tạo (AI) của công ty Anthropic (Mỹ). Khi đó, ảnh chụp màn hình bạn gửi sẽ được tải lên
+>   dịch vụ này để xử lý, theo chính sách dữ liệu của Anthropic (anthropic.com/legal/privacy).
+>   Sau khi chép xong, nhóm xóa ảnh và phiên làm việc có chứa ảnh. Bạn vẫn có thể tham gia mà
+>   không đồng ý việc này: khi đó nhóm sẽ tự chép tay tin nhắn của bạn.
 > - Việc tham gia là **tự nguyện**. Bạn có thể **rút lại** bất cứ lúc nào bằng cách nhắn cho
 >   [người thu thập]; chúng tôi sẽ xóa các tin nhắn của bạn khỏi bộ dữ liệu.
 >
 > ☐ Tôi đồng ý cho nhóm sử dụng các tin nhắn tôi gửi theo các điều kiện trên.
+>
+> ☐ Tôi đồng ý cho nhóm dùng Claude (trợ lý AI) để chép lại ảnh chụp màn hình tôi gửi.
+> *(không bắt buộc)*
 >
 > Họ tên / biệt danh: ____  Ngày: ____
 
@@ -58,7 +75,9 @@ sheet and from the next dataset version, and notes the withdrawal (id and date o
 ## 7. Checklist before a message enters the sheet
 
 - [ ] consent recorded (volunteers) or source URL recorded (published warnings)
+- [ ] volunteer screenshots went to Claude only if their `ai_ok` is yes (§4)
 - [ ] PII masked and checked by hand
 - [ ] URLs defanged
 - [ ] `sub_source`, `channel`, `date_received` filled in
 - [ ] screenshot deleted
+- [ ] `python -m src.data.check_new` shows no error for the row (see data/README.md)
