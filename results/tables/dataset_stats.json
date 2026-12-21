@@ -26,7 +26,16 @@
     "scam": 604,
     "no_diac_pct": 52.5,
     "url_pct": 56.6,
-    "types": null,
+    "types": {
+      "bank": 64,
+      "delivery": 22,
+      "telecom_gov": 66,
+      "loan": 37,
+      "gambling": 128,
+      "job": 52,
+      "prize": 97,
+      "other": 138
+    },
     "no_diac_pct_by_label": {
       "legitimate": 63.9,
       "promo": 12.3,
