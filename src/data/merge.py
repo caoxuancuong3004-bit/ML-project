@@ -7,6 +7,8 @@ In:  data/raw/public_tran2026.csv            (Tran et al. 2026: message_id, date
      annotation/new_labels.csv     optional  (final labels: id, label, scam_type)
      annotation/public_types_final.csv optional (reviewed PUB scam types: id, scam_type, checked;
                                               made from src.data.suggest_types)
+     annotation/public_types_adjudicated.csv optional (adjudicated flagged PUB rows: id, adj_label,
+                                              adj_type; adj_label `drop` = unreadable, rule 9)
 Out: list of records (src.data.build_dataset writes them after dedup)
 
 Rules
@@ -14,6 +16,8 @@ Rules
 - PUB ids are PUB-00001.. in file order (the file is pinned; never re-number).
 - v0 labels for PUB: orig 0 + "[QC]" in text -> promo; orig 0 -> legitimate; orig 1 -> scam with
   scam_type None, or the reviewed type from public_types_final.csv (rows with `checked` only).
+- v1: an adjudicated row overrides label and type; `drop` removes the message (guidelines v2,
+  rule 9: nothing readable, so its label cannot be judged from the text).
 - NEW messages without a final label are skipped (and counted).
 """
 
@@ -103,9 +107,36 @@ def load_public_types(path: str | Path) -> dict[str, tuple[str, str]]:
     return out
 
 
-def load_public(path: str | Path, types: dict[str, tuple[str, str]] | None = None) -> list[dict]:
+def load_public_adjudication(path: str | Path) -> dict[str, tuple[str, str | None]]:
+    """Adjudicated sheet -> {PUB id: (label, scam_type)}. label is legitimate/promo/scam or `drop`.
+    Rows with an empty adj_label are not adjudicated yet and are ignored; an invalid row is an
+    error (fix the sheet, do not guess)."""
+    df = pd.read_csv(path, dtype=str, keep_default_na=False, encoding="utf-8-sig")
+    missing = {"id", "adj_label", "adj_type"} - set(df.columns)
+    if missing:
+        raise ValueError(f"{path}: missing columns {sorted(missing)}")
+    out, bad = {}, []
+    for row in df.to_dict("records"):
+        label, stype = row["adj_label"].strip(), row["adj_type"].strip() or None
+        if not label:
+            continue
+        if label == "drop":
+            stype = None
+        elif label not in LABELS or (label == "scam") != (stype is not None) \
+                or (stype is not None and stype not in SCAM_TYPES):
+            bad.append(f"{row['id']}: {label!r}/{stype!r}")
+        out[row["id"].strip()] = (label, stype)
+    if bad:
+        raise ValueError(f"{path}: invalid adjudicated rows: {', '.join(bad[:10])}")
+    return out
+
+
+def load_public(path: str | Path, types: dict[str, tuple[str, str]] | None = None,
+                adjudicated: dict[str, tuple[str, str | None]] | None = None,
+                counts: dict | None = None) -> list[dict]:
     df = pd.read_csv(path, dtype={"message_id": str, "date": str, "message": str})
-    types = types or {}
+    types, adjudicated = types or {}, adjudicated or {}
+    counts = counts if counts is not None else {}
     recs = []
     for i, row in enumerate(df.itertuples(index=False), start=1):
         id_, text = f"PUB-{i:05d}", clean_text(row.message)
@@ -118,6 +149,16 @@ def load_public(path: str | Path, types: dict[str, tuple[str, str]] | None = Non
                     f"type sheet row {id_} is for {orig_id}, file has {row.message_id}")
             if label != "scam":
                 log.warning("type given for non-scam %s ignored", id_)
+        if id_ in adjudicated:
+            adj_label, adj_type = adjudicated[id_]
+            if adj_label == "drop":
+                counts["dropped_unreadable"] = counts.get("dropped_unreadable", 0) + 1
+                continue
+            if adj_label != label:
+                counts["relabeled"] = counts.get("relabeled", 0) + 1
+            label, stype = adj_label, adj_type
+        if label != "scam":
+            stype = None
         recs.append(_record(
             id_, text, label, stype, "PUB", "public_tran2026",
             orig_label=int(row.label), orig_id=row.message_id, orig_date=_iso_date(row.date),
@@ -154,13 +195,19 @@ def load_new(messages_path: str | Path, labels_path: str | Path | None) -> list[
 
 
 def merge(raw_dir: str | Path, new_labels: str | Path | None = None,
-          public_types: str | Path | None = None) -> list[dict]:
+          public_types: str | Path | None = None, public_adjudication: str | Path | None = None,
+          counts: dict | None = None) -> list[dict]:
     raw_dir = Path(raw_dir)
-    types = None
+    types = adjudicated = None
     if public_types is not None and Path(public_types).exists():
         types = load_public_types(public_types)
         log.info("%d reviewed PUB scam types from %s", len(types), public_types)
-    recs = load_public(raw_dir / PUBLIC_FILE, types)
+    if public_adjudication is not None and Path(public_adjudication).exists():
+        adjudicated = load_public_adjudication(public_adjudication)
+        log.info("%d adjudicated PUB rows from %s", len(adjudicated), public_adjudication)
+    if counts is not None:  # rows a person reviewed: dedup keeps them as cluster representatives
+        counts["reviewed_ids"] = set(types or {}) | set(adjudicated or {})
+    recs = load_public(raw_dir / PUBLIC_FILE, types, adjudicated, counts)
     if (raw_dir / NEW_FILE).exists():
         recs += load_new(raw_dir / NEW_FILE, new_labels)
     ids = [r["id"] for r in recs]
