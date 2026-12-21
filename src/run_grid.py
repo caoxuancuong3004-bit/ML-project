@@ -84,7 +84,10 @@ def report(models: list[str] | None = None) -> None:
     have = sorted(p.name for p in paths.PREDS.iterdir() if p.is_dir()) if paths.PREDS.exists() \
         else []
     for m in models or have:
-        pw = ["phobert_only"] if m.startswith("mvphobert") and "phobert_only" in have else []
+        others = ["phobert_only"] if m.startswith("mvphobert") else []
+        if m == "mvphobert":  # full model against each ablation
+            others += ["mvphobert_no_char", "mvphobert_no_url"]
+        pw = [o for o in others if o in have]
         evaluate(m, paired_with=pw)
     print(f"tables: {to_latex()}")
     try:

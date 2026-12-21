@@ -1,11 +1,10 @@
-# Annotation guidelines v2 (draft)
+# Annotation guidelines v2
 
-Task D10 · owner Phúc · draft written after the 50-message pilot, before adjudication.
-Status: **draft**. Cường's adjudication of the pilot disagreements may change the rules marked
-*(open)* below. The section "Changes from v1" at the end lists every change and the pilot
+Task D10 · owner Phúc · drafted after the 50-message pilot; final after Cường's adjudication of the 8
+pilot disagreements (2026-12-21), which also settled the three open rules. The section "Changes from v1" at the end lists every change and the pilot
 message that prompted it.
 
-Pilot behind this draft: 50 public positives, annotator A = Phúc, annotator B = Claude standing
+Pilot behind this version: 50 public positives, annotator A = Phúc, annotator B = Claude standing
 in for Kiên (Kiên had not labeled yet). Label κ 0.66 (target 0.70), type κ 0.88 on the 42
 messages both called `scam`, 8 disagreements (4 label, 4 type).
 
@@ -76,8 +75,8 @@ collection, not by the annotator).
 5. **Impersonated sender + no request** (just information): not a scam unless there is a deceptive link or number. A hotline number on its own is not deceptive.
 6. **A genuine warning about scams** (from a bank, police or news) is `legitimate`, even when it quotes a scam text. When we collect the **quoted scam itself** from a warning page, label the quoted scam, not the warning.
 7. **Truly unsure** after reading twice: pick your best guess and write `?` in the note column. Do not skip the message.
-8. **Gift wording: `prize` or `gambling`?** `prize` needs both "you have won/received" **and** a fee or data request. A gift code, "lì xì", welcome bonus or refund of bets on a site you must register or deposit on is `gambling`. *(open)*
-9. **Obfuscated text.** If you can read a hidden domain, handle or number, or bait words (nạp, tặng, quà, lộc, lì xì, thưởng, nổ hũ, 88), label `scam`: the obfuscation is the deception cue. Type: `gambling` unless the readable words clearly point to another type. If **nothing** can be read (no word, link, handle or number), label `legitimate` and write `unreadable` in the note; these are reviewed separately. *(open)*
+8. **Gift wording: `prize` or `gambling`?** `prize` needs both "you have won/received" **and** a fee or data request. A gift code, "lì xì", welcome bonus or refund of bets on a site you must register or deposit on is `gambling`.
+9. **Obfuscated text.** If you can read a hidden domain, handle or number, or bait words (nạp, tặng, quà, lộc, lì xì, thưởng, nổ hũ, 88), label `scam`: the obfuscation is the deception cue. Type: `gambling` unless the readable words clearly point to another type. If **nothing** can be read (no word, link, handle or number), write `unreadable` in the note: the message is **dropped from the dataset**, because its label cannot be judged from the text. Fill `legitimate` in the label column only to keep the sheet valid; that value is not used.
 
 ## 4. Examples (masked, links defanged)
 
@@ -100,7 +99,7 @@ collection, not by the annotator).
 | Điện lực thông báo: hóa đơn tiền điện kỳ này của quý khách quá hạn, sẽ tạm ngừng cấp điện trong hôm nay. Vui lòng liên hệ [NUMBER] để thanh toán. | scam | telecom_gov | utility + cut-off threat + pay by phone |
 | zqnFTD^TCNhậzpMăãQuăàTặqg^gfVzrm.anhcq[.]me>TéamTàámNggan>…TàăiLlộcZôBijên… | scam | gambling | obfuscated gift code + hidden domain, no fee (rules 8, 9) |
 | oPmNdBatNgOf,PBitSH.lqbiyw[.]de:;Lj;xjTamchujcCu"cda:jjyRtPv | scam | gambling | domain hidden in noise (rule 9) |
-| DuAZjMSxLQeePthAORHkYoatRI.>. >.>751!!325<-<-<-gdGbGCChLQaKBQrhhmoHaHp | legitimate | — | nothing readable; note `unreadable` (rule 9) |
+| DuAZjMSxLQeePthAORHkYoatRI.>. >.>751!!325<-<-<-gdGbGCChLQaKBQrhhmoHaHp | *(dropped)* | — | nothing readable; note `unreadable` (rule 9) |
 | [QC]QK du dieu kien vay tieu dung den [MONEY] VND ... tu EASY CREDIT (EVN Finance) ... Tu choi quang cao ... soan TC ... | promo | — | licensed lender, `[QC]` + opt-out (rule 2) |
 | Yeu cau ho tro nho thu cua Quy khach voi so tien [MONEY] ... co ket qua thu hoi khong thanh cong. TH can them thong tin Quy khach vui long LH [NUMBER] | legitimate | — | information only, hotline only (rule 5) |
 | Xin lỗi, tôi vừa chuyển nhầm [MONEY] vào tài khoản của bạn. Mong bạn hoàn lại vào STK [NUMBER] | scam | other | fake reason to get money |
@@ -122,7 +121,7 @@ Each annotator fills **their own copy** of `annotation/templates/label_sheet.csv
 | 1 | §1 question 2, §3 rule 3 | Sex services and pornographic content added to illegal services → `scam`/`other`. v1's question 1 needs a money/data request, and its question 2 list stopped at loans, gambling, documents, accounts; so a sex lure fell to "anything else". | PUB-02279 (legitimate vs scam/other) |
 | 2 | §1 question 3 | Question 3 now asks "is it an ad with no deception cue", and says an unknown sender is not evidence of a fake. v1's "advertisement from a **genuine** sender" gave no answer for an ad whose sender cannot be checked. | PUB-02420 (legitimate vs promo) |
 | 3 | §1 deception cues | A shortener counts only when the message claims to be a bank, authority, courier, telecom or utility. v1 listed "a shortener" as a cue with no condition. | PUB-02420; PUB-02209 (agreed promo, both `?`) |
-| 4 | §1 deception cues, §3 rule 9 | Deliberate obfuscation is a deception cue; a rule says what to do when a hidden domain or bait word can be read, and when nothing can. v1's "Label from the text only", "Not deception by itself: … capital letters, no diacritics" and question 4 "Anything else" sent unreadable spam to `legitimate` for one annotator. | PUB-02306, PUB-02283 (legitimate vs scam/gambling); PUB-02988 (agreed legitimate, both `?`) |
+| 4 | §1 deception cues, §3 rule 9 | Deliberate obfuscation is a deception cue; a rule says what to do when a hidden domain or bait word can be read, and drops the message when nothing can. v1's "Label from the text only", "Not deception by itself: … capital letters, no diacritics" and question 4 "Anything else" sent unreadable spam to `legitimate` for one annotator. | PUB-02306, PUB-02283 (legitimate vs scam/gambling); PUB-02988 (agreed legitimate, both `?`) |
 | 5 | §2 `gambling`, `prize`, §3 rule 8 | `prize` needs "you have won" plus a fee or data; sign-up gifts, lì xì and bet refunds from betting sites are `gambling`. v1's cues overlapped: "quà tri ân", "nhận voucher" under prize and "nạp đầu tặng 100%" under gambling, and rule 4 cannot help when the call-to-action is unreadable. | PUB-02301 (prize vs gambling), PUB-02320 (other vs gambling) |
 | 6 | §2 `bank` | `bank` covers securities firms and other financial companies. v1 said only "a bank or e-wallet". | PUB-02583 (other vs bank) |
 | 7 | §2 `telecom_gov` | `telecom_gov` covers public utilities and CIC. v1 said only "a telecom operator or a government body". | PUB-02807 (other vs telecom_gov); PUB-02682 (agreed, both `?`) |
@@ -133,7 +132,10 @@ Each annotator fills **their own copy** of `annotation/templates/label_sheet.csv
 | 12 | §4 | Ten examples from the pilot added. | — |
 | 13 | §5 | Note value `unreadable` added. | — |
 
-**Open for the team** (rules marked *(open)*): whether obfuscated gift spam should default to
-`gambling` (rule 8/9) or to `other`; whether fully unreadable messages should be labeled at all or
-dropped; and whether securities firms (`bank`) and utilities (`telecom_gov`) should instead stay
-in `other`. Type κ was 0.88, above 0.6, so no types need merging on this pilot.
+**Settled at adjudication** (decided by Cường, 2026-12-21, from suggestions drafted by Claude):
+- Obfuscated gift spam defaults to `gambling` (rules 8, 9). In v0, the messages of this form that can
+  be read are mostly betting-site ads (first-deposit bonuses, refunds of lost bets).
+- Fully unreadable messages are dropped, not labeled (rule 9). The report gives the number dropped.
+- Securities firms stay in `bank` and utilities in `telecom_gov` (§2).
+
+Type κ was 0.88, above 0.6, so no types need merging on this pilot.
