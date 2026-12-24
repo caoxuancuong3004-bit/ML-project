@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tin nhắn này có lừa đảo không?</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f4f5f7; --card: #fff; --ink: #1a1d23; --muted: #596273; --line: #d9dde4;
+    --accent: #1f5fbf; --on-accent: #fff; --alert: #b3261e; --mark: #fbd0ca;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161b; --card: #1e2128; --ink: #eceef2; --muted: #a5adbb; --line: #373c47;
+      --accent: #8ab4f8; --on-accent: #10131a; --alert: #ff9a90; --mark: #7a2f29;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, sans-serif; }
+  main { max-width: 680px; margin: 0 auto; padding: 32px 16px 48px; }
+  h1 { font-size: 1.75rem; line-height: 1.25; margin: 0 0 6px; }
+  p { margin: 0; }
+  .muted { color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-top: 20px; }
+  label { display: block; font-weight: 600; margin-bottom: 8px; }
+  textarea { width: 100%; min-height: 132px; resize: vertical; padding: 12px; font: inherit; color: inherit;
+             background: var(--bg); border: 1px solid var(--line); border-radius: 8px; }
+  button { font: inherit; cursor: pointer; border-radius: 8px; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .go { margin-top: 12px; padding: 10px 22px; border: 0; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .examples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; font-size: .9rem; }
+  .examples button { padding: 5px 11px; border: 1px solid var(--line); background: none; color: inherit; }
+  .examples button:hover { border-color: var(--accent); }
+  h2 { font-size: 1.3rem; line-height: 1.3; margin: 0 0 4px; }
+  .scam h2 { color: var(--alert); }
+  .meter { position: relative; height: 10px; border-radius: 5px; background: var(--line); margin: 18px 0 8px; }
+  .fill { height: 100%; border-radius: 5px; background: var(--muted); }
+  .scam .fill { background: var(--alert); }
+  .tick { position: absolute; top: -5px; width: 2px; height: 20px; background: var(--ink); }
+  .message { margin: 18px 0 0; padding: 12px 14px; background: var(--bg); border-radius: 12px; overflow-wrap: anywhere; }
+  mark { background: var(--mark); color: inherit; border-radius: 4px; padding: 1px 3px; }
+  ul { margin: 12px 0 0; padding-left: 20px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 14px 0; }
+  .stats b { display: block; font-size: 1.6rem; line-height: 1.2; }
+  .stats span { font-size: .9rem; }
+  .small { font-size: .9rem; }
+  @media (max-width: 480px) { .stats { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tin nhắn này có lừa đảo không?</h1>
+  <p class="muted">Dán một tin SMS tiếng Việt để kiểm tra. Tin nhắn được chấm ngay trên máy này, không lưu và không gửi đi đâu.</p>
+
+  <form class="card" id="form">
+    <label for="text">Nội dung tin nhắn</label>
+    <textarea id="text" maxlength="2000" required></textarea>
+    <button class="go">Kiểm tra</button>
+    <div class="examples" id="examples"><span class="muted">Thử với:</span></div>
+  </form>
+
+  <section class="card" id="result" aria-live="polite" hidden></section>
+
+  <section class="card" id="report" hidden>
+    <h2>Mô hình này đúng đến đâu?</h2>
+    <p class="muted small" id="basis"></p>
+    <div class="stats" id="stats"></div>
+    <p class="small">Tin nhắn giữa người quen rất hiếm trong dữ liệu, nên kết quả với loại tin này kém tin cậy.</p>
+    <p class="muted small">Dữ liệu: Tran và cộng sự (2026), giấy phép CC BY 4.0.</p>
+  </section>
+</main>
+<script>
+const EXAMPLES = {
+  "Giả ngân hàng": "Vietcombank: Tài khoản của bạn bị khóa do đăng nhập lạ. Xác minh ngay tại vietcombank.vn-xacminh.top để tránh mất tiền",
+  "Phí giao hàng": "Shipper: Đơn hàng giao không thành công, cập nhật địa chỉ tại ghtk-vn.cc và thanh toán phí 12.000đ",
+  "Nhờ chuyển tiền gấp": "Mẹ ơi con bị hỏng điện thoại, đây là số mới của con. Mẹ chuyển giúp con 5 triệu đóng học phí gấp nhé",
+  "Mã OTP thật": "Ma OTP cua quy khach la 482913, hieu luc trong 2 phut. Tuyet doi khong chia se ma nay cho bat ky ai",
+  "Giao hàng thật": "Shopee: Đơn hàng của bạn đang được giao, vui lòng để ý điện thoại. Theo dõi tại shopee.vn",
+};
+const VERDICTS = {
+  scam: ["Giống tin lừa đảo", "Đừng bấm link hay chuyển tiền. Hãy gọi số chính thức của nơi được nhắc tên để hỏi lại."],
+  no_sign: ["Chưa thấy dấu hiệu lừa đảo", "Điều này không có nghĩa là tin an toàn. Nếu tin đòi tiền, mã OTP hay mật khẩu, hãy kiểm tra lại."],
+  too_short: ["Tin quá ngắn để đánh giá", ""],
+};
+const FLAGS = {
+  brand_in_nonofficial: "có tên thương hiệu nhưng không phải tên miền chính thức",
+  suspicious_tld: "đuôi tên miền hay bị kẻ gian dùng",
+  shortener: "link rút gọn, không thấy được đích đến",
+  ip_or_at: "dùng địa chỉ IP hoặc ký tự @ để che đích đến",
+  official_match: "tên miền chính thức",
+};
+const $ = id => document.getElementById(id);
+const num = x => x.toLocaleString("vi-VN", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const pct = x => Math.round(100 * x) + "%";
+let minChars = 25;
+
+function el(tag, props = {}, ...children) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+}
+
+function show(r) {
+  const box = $("result"), scam = r.verdict === "scam";
+  const [title, advice] = VERDICTS[r.verdict];
+  box.className = "card " + r.verdict;
+  box.replaceChildren(el("h2", {textContent: title}),
+    el("p", {textContent: advice || `Cần ít nhất ${minChars} ký tự.`}));
+  box.hidden = false;
+  if (r.verdict === "too_short") return;
+
+  const label = `Điểm ${num(r.score)}, cảnh báo từ ${num(r.theta)}`;
+  const fill = el("div", {className: "fill"}), tick = el("div", {className: "tick"});
+  fill.style.width = pct(r.score);
+  tick.style.left = pct(r.theta);
+  const meter = el("div", {className: "meter"}, fill, tick);
+  meter.setAttribute("role", "img");
+  meter.setAttribute("aria-label", label);
+
+  // mark the words that push the score up the most
+  const top = new Set(scam ? r.words.map(([, w], i) => [w, i]).filter(([w]) => w > 0.05)
+    .sort((a, b) => b[0] - a[0]).slice(0, 5).map(([, i]) => i) : []);
+  const message = el("p", {className: "message"});
+  r.words.forEach(([w], i) => message.append(top.has(i) ? el("mark", {textContent: w}) : w, " "));
+
+  const why = el("ul");
+  if (r.links.length) {
+    const flags = r.link_flags.map(f => FLAGS[f]).join("; ");
+    if (flags || scam) why.append(el("li", {textContent: `Link ${r.links.join(", ")}: ${flags || "không thuộc danh sách chính thức"}.`}));
+  }
+  if (top.size) why.append(el("li", {textContent: "Trong phần chữ, các từ tô màu làm điểm tăng nhiều nhất."}));
+  box.append(meter, el("p", {className: "muted small", textContent: label + ". Điểm không phải là xác suất."}), message);
+  if (why.children.length) box.append(why);
+}
+
+async function check() {
+  const text = $("text").value.trim();
+  if (!text) return;
+  try {
+    const res = await fetch("/score", {method: "POST", body: JSON.stringify({text})});
+    if (!res.ok) throw new Error(res.status);
+    show(await res.json());
+  } catch {
+    $("result").className = "card";
+    $("result").replaceChildren(el("p", {textContent: "Không chấm được tin này. Hãy kiểm tra cửa sổ đang chạy demo rồi thử lại."}));
+    $("result").hidden = false;
+  }
+}
+
+$("form").addEventListener("submit", e => { e.preventDefault(); check(); });
+for (const [name, text] of Object.entries(EXAMPLES)) {
+  $("examples").append(el("button", {type: "button", textContent: name, onclick: () => { $("text").value = text; check(); }}));
+}
+$("text").value = Object.values(EXAMPLES)[0];
+check();
+
+fetch("/report").then(r => r.json()).then(r => {
+  minChars = r.min_chars;
+  $("basis").textContent = `Đo trên ${r.messages.toLocaleString("vi-VN")} tin công khai. Mỗi tin được chấm bởi một mô hình chưa từng thấy nó.`;
+  const stat = (value, text) => el("div", {}, el("b", {textContent: value}), el("span", {textContent: text}));
+  $("stats").append(stat(pct(r.recall_link), "tin lừa đảo có link bị phát hiện"),
+    stat(pct(r.recall_no_link), "tin lừa đảo không có link bị phát hiện"),
+    stat(pct(r.false_alarms), "tin thật bị báo nhầm"));
+  $("report").hidden = false;
+});
+</script>
+</body>
+</html>

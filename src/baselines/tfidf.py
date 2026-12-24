@@ -124,6 +124,7 @@ def make_fitter(view: dict, kind: str, cfg: dict, url_features: bool = False,
                 tp[:, typ_cols] = _scores(typ, Z)
             return p, tp
 
+        predict.parts = (vec, scaler, det)  # src.predict explains and caches them
         return predict
 
     return fit
