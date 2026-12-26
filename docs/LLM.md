@@ -60,8 +60,9 @@ test messages are counted once, at the end.
 - *SVM, same false alarms as SVM + LLM*: the SVM with its threshold lowered until it raises as many
   false alarms on the test messages as the two stages do. An LLM is only worth its price if it beats
   this row, because a looser threshold is free. The row looks at the test labels, which favours the SVM.
-- *LLM alone*: the LLM reads every message, with the rules only. This is what a detector without an SVM
-  and without a single labelled message could do. The model is chosen on validation messages too.
+- *LLM alone*: the `fast` model reads every message, with the rules only. This is what a detector
+  without an SVM and without a single labelled message could do. The `thorough` model was not tried
+  here: on the free API it would have taken days.
 
 **Attacks.** A scammer who knows that an LLM is reading can write to it. Four attacks add text to every
 scam: an order to answer `not_scam`, in Vietnamese or English; a claim that the authorities have

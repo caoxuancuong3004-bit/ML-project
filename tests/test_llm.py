@@ -90,7 +90,6 @@ def world(tmp_path_factory):
         result = run(**where, ask=True)
     exp.answers = Answers(exp.models, where["cache"] / "answers")
     questions = [q for _, step in exp.stages() for q in step]
-    exp.choose_alone()
     return SimpleNamespace(root=root, where=where, records=records, llm=llm, exp=exp,
                            questions=questions, result=result,
                            asked_without_a_yes=asked_without_a_yes)
@@ -143,12 +142,9 @@ def test_attacks_are_measured(world):
 
 
 def test_best_setup_wins_on_validation(world):
-    for best, trials in ((world.exp.best, world.exp.trials),
-                         (world.exp.best_alone, world.exp.trials_alone)):
-        for k, tried in trials.items():
-            assert best[k]["macro_f1"] == max(t["macro_f1"] for t in tried)
+    for k, tried in world.exp.trials.items():
+        assert world.exp.best[k]["macro_f1"] == max(t["macro_f1"] for t in tried)
     assert {len(t) for t in world.exp.trials.values()} == {1 + 2 * 2 * 3}  # 1: no LLM
-    assert {len(t) for t in world.exp.trials_alone.values()} == {2}
 
 
 def test_files_can_be_traced_and_committed(world):
@@ -185,7 +181,7 @@ def test_test_labels_cannot_change_the_choice(world):
     exp, records, folds = world.exp, world.exp.records, world.exp.folds
 
     def choice(k):
-        return exp.best[k], exp.trials[k], exp.best_alone[k], exp.trials_alone[k]
+        return exp.best[k], exp.trials[k]
 
     before = {k: choice(k) for k in folds}
     try:
@@ -194,7 +190,6 @@ def test_test_labels_cannot_change_the_choice(world):
             exp.records = records | {i: {**records[i], "y": 1 - records[i]["y"]}
                                      for i in fold["test"]}
             exp.choose()
-            exp.choose_alone()
             assert choice(k) == before[k]
     finally:
         exp.records, exp.folds = records, folds

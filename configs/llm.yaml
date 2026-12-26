@@ -29,6 +29,8 @@ models:
     usd_per_mtok: {input: 0.14, output: 0.40}         # as Google advises for this mode (default)
     prompts: [zero, fixed, retrieved]
 
+alone: fast                 # reads every message, with the rules only; the other model would take
+                            # days on the free API
 # Tests of the chosen second stage
 testsets: [nodiac, obf, homoglyph, homoglyph_mapped]   # src.perturb.make_testsets
 repeats: 2                  # ask the same test questions this many times in all

@@ -68,7 +68,6 @@ def plan(exp: Experiment, ask: bool, workers: int) -> list[Question] | None:
             open_ += missing
     open_ = exp.answers.missing(open_)  # a question can belong to two steps
     if not open_:
-        exp.choose_alone()
         return everything
     hours, cost = exp.answers.estimate(open_)
     print(f"Still to ask: {len(open_):,} questions, at least {hours:.1f} hours within the limits "
@@ -93,12 +92,9 @@ def test_rows(exp: Experiment, fold: str) -> dict[str, tuple]:
         return p >= matched_threshold(group, p, int(flags[group == GENUINE].sum())), ()
 
     both = second_stage(exp.best[fold])
-    each = {m: (exp.flagged_alone(m, fold), exp.questions_alone(m, fold).values())
-            for m in exp.models}
-    alone = each[exp.best_alone[fold]["model"]]
+    alone = exp.flagged_alone(fold), exp.questions_alone(fold).values()
     return {"svm": (p >= theta, ()), "svm_matched_to_svm_llm": matched(both[0]), "svm_llm": both,
-            "llm_alone": alone, "svm_matched_to_llm_alone": matched(alone[0])
-            } | {f"llm_alone/{m}": row for m, row in each.items()}
+            "llm_alone": alone, "svm_matched_to_llm_alone": matched(alone[0])}
 
 
 def fold_row(exp: Experiment, group, flags, questions) -> dict[str, float]:
@@ -128,8 +124,7 @@ def missed_scams(exp: Experiment) -> dict[str, dict]:
 def more_to_the_llm(exp: Experiment, group) -> list[dict]:
     """What if a larger share of the messages went to the LLM (the one that has read them all)?
     Drawn after the fact on the test messages, so no setting may be taken from it."""
-    folds = [(exp.p(k, "clean"), exp.svm[k]["theta"],
-              exp.flagged_alone(exp.best_alone[k]["model"], k)) for k in exp.folds]
+    folds = [(exp.p(k, "clean"), exp.svm[k]["theta"], exp.flagged_alone(k)) for k in exp.folds]
     out = []
     for share in SHARES:
         bands = [(p >= band_edge(p, theta, share)) & (p < theta) for p, theta, _ in folds]
@@ -215,8 +210,9 @@ def report(exp: Experiment, questions: list[Question]) -> dict:
         "prompts": {s["prompt"]: version(s["prompt"]) for s in exp.setups([0])},
         "answers": answers_used(exp, questions),
         "folds": {k: {"theta": exp.svm[k]["theta"], "second_stage": exp.best[k],
-                      "llm_alone": exp.best_alone[k], "validation": exp.trials[k],
-                      "validation_llm_alone": exp.trials_alone[k]} for k in exp.folds},
+                      "llm_alone": {"model": exp.cfg["alone"], "prompt": "zero",
+                                    **rates(exp.groups(k, "dev"), exp.flagged_alone(k, "dev"))},
+                      "validation": exp.trials[k]} for k in exp.folds},
         "test": {n: over_folds([fold_row(exp, groups[k], *rows[k][n]) for k in exp.folds])
                  for n in names},
         "test_pooled": {n: rates(group, flags[n]) for n in names},
@@ -234,14 +230,13 @@ def trace(exp: Experiment) -> list[dict]:
     out = []
     for k in exp.folds:
         sent = exp.questions(exp.best[k], k, "clean")
-        alone = {m: exp.questions_alone(m, k) for m in exp.models}
+        alone = exp.questions_alone(k)
         flags, theta = exp.flagged(exp.best[k], k, "clean"), exp.svm[k]["theta"]
         for (i, v), flag in zip(exp.scores(k, "clean").items(), flags, strict=True):
             out.append({"id": i, "fold": k, "y": exp.records[i]["y"], "p": v["p"], "theta": theta,
                         "svm": bool(v["p"] >= theta), "sent": i in sent, "svm_llm": bool(flag),
                         "second_stage": exp.answers.get(sent[i])["answer"] if i in sent else None,
-                        "llm_alone": {m: exp.answers.get(qs[i])["answer"]
-                                      for m, qs in alone.items()}})
+                        "llm_alone": exp.answers.get(alone[i])["answer"]})
     return out
 
 
@@ -269,12 +264,6 @@ def difference(b: dict) -> str:
         100 * b["delta"], *(100 * v for v in b["ci"]), p)
 
 
-def label(row: str) -> str:
-    """Name of a row, for example "LLM alone (fast)"."""
-    name, *model = row.split("/")
-    return ROWS[name] + (f" ({model[0]})" if model else "")
-
-
 def table(title: str, header: list[str], rows: list[list[str]]) -> str:
     lines = ["| " + " | ".join(r) + " |" for r in [header, ["---"] * len(header), *rows]]
     return "\n".join([f"### {title}", "", *lines])
@@ -284,7 +273,7 @@ def markdown(r: dict) -> str:
     """The tables of docs/LLM.md. Everything but cost and seconds is in %."""
     def test_row(name):
         m = r["test"][name]["mean"]
-        return [label(name), *(pm(m[k]) for k in RATES), pm(m["sent"]),
+        return [ROWS[name], *(pm(m[k]) for k in RATES), pm(m["sent"]),
                 pm(m["usd_per_1000"], 3, 1), pm(m["seconds_median"], 1, 1),
                 pm(m["seconds_p95"], 1, 1)]
 
@@ -303,18 +292,16 @@ def markdown(r: dict) -> str:
 
     head = ["", *RATES.values(), "Read by the LLM", "USD per 1,000 messages", "Seconds, median",
             "p95"]
-    main = [n for n in r["test"] if "/" not in n]
     trials: dict[tuple, list[dict]] = {}
     for f in r["folds"].values():
         for t in f["validation"]:
             trials.setdefault((t["model"], t["prompt"], t["band"]), []).append(t)
     return "\n\n".join([
-        table("Test messages, mean ± SD over folds", head, [test_row(n) for n in main]),
-        table("LLM alone, each model", head, [test_row(n) for n in r["test"] if "/" in n]),
+        table("Test messages, mean ± SD over folds", head, [test_row(n) for n in ROWS]),
         table("Per fold", ["Fold", "", *RATES.values(), "Read by the LLM", "Chosen"],
-              [[k, label(n), *(pct(r["test"][n]["folds"][j][key]) for key in [*RATES, "sent"]),
+              [[k, ROWS[n], *(pct(r["test"][n]["folds"][j][key]) for key in [*RATES, "sent"]),
                 chosen(n, f)]
-               for j, (k, f) in enumerate(r["folds"].items()) for n in main]),
+               for j, (k, f) in enumerate(r["folds"].items()) for n in ROWS]),
         table("Validation messages, mean ± SD over folds",
               ["Model", "Prompt", "Band", *RATES.values()],
               [[str(m or "no LLM"), str(p or "–"), f"{100 * b:g}%",
@@ -322,7 +309,7 @@ def markdown(r: dict) -> str:
                for (m, p, b), ts in trials.items()]),
         table("Differences in points, 95% interval and p (paired bootstrap)",
               ["", *RATES.values()],
-              [[" minus ".join(map(label, pair.split(" - "))),
+              [[" minus ".join(ROWS[n] for n in pair.split(" - ")),
                 *(difference(c[k]) for k in RATES)] for pair, c in r["bootstrap"].items()]),
         table("Scams that the SVM misses and the band contains",
               ["Band", "Validation messages", "Test messages"],

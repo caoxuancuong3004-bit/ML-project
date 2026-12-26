@@ -57,11 +57,9 @@ class Experiment:
         self.svm = stage_one(self.folds, self.records, self.variants, cfg["neighbours"],
                              cfg["max_fpr"], cache, workers)
         self.answers = Answers(self.models, cache / "answers")
-        # fold -> validation result of everything that was tried, and the best of it
-        self.trials: dict[str, list[dict]] = {}  # second stage: every setup
+        # fold -> validation result of every setup, and the best of them
+        self.trials: dict[str, list[dict]] = {}
         self.best: dict[str, dict] = {}
-        self.trials_alone: dict[str, list[dict]] = {}  # LLM without an SVM: every model
-        self.best_alone: dict[str, dict] = {}
 
     def _variants(self) -> dict[str, dict[str, str]]:
         """{test set or attack: {id: text}}. Attacks exist for scams only."""
@@ -113,11 +111,12 @@ class Experiment:
         band = self.in_band(fold, part, setup["band"]) if setup["band"] else []
         return {i: self.question(setup, fold, i, part, again) for i in band}
 
-    def questions_alone(self, model: str, fold: str, part: str = "clean") -> dict[str, Question]:
-        """{id: question} when an LLM reads every message. It gets the rules only, so this is what
-        a detector without any labelled messages could do."""
-        return {i: self.question({"model": model, "prompt": "zero"}, fold, i, part)
-                for i in self.scores(fold, part)}
+    def questions_alone(self, fold: str, part: str = "clean") -> dict[str, Question]:
+        """{id: question} when one LLM reads every message. It gets the rules only, so this is
+        what a detector without an SVM and without labelled messages could do. Nothing is chosen
+        here, and the same question serves in every fold."""
+        setup = {"model": self.cfg["alone"], "prompt": "zero"}
+        return {i: self.question(setup, fold, i, part) for i in self.scores(fold, part)}
 
     def flagged(self, setup: dict, fold: str, part: str, again: int = 0) -> np.ndarray:
         """Flags of the SVM plus the second stage, in the order of `scores`."""
@@ -126,9 +125,9 @@ class Experiment:
         theta = self.svm[fold]["theta"]
         return np.array([v["p"] >= theta or i in scam for i, v in self.scores(fold, part).items()])
 
-    def flagged_alone(self, model: str, fold: str, part: str = "clean") -> np.ndarray:
+    def flagged_alone(self, fold: str, part: str = "clean") -> np.ndarray:
         return np.array([bool(self.answers.says_scam(q))
-                         for q in self.questions_alone(model, fold, part).values()])
+                         for q in self.questions_alone(fold, part).values()])
 
     # -------------------------------------------------------------- choice ---
 
@@ -145,20 +144,11 @@ class Experiment:
                               for s in [NO_LLM, *self.setups(self.cfg["bands"])]]
             self.best[k] = max(self.trials[k], key=lambda t: t["macro_f1"])
 
-    def choose_alone(self) -> None:
-        for k in self.folds:
-            group = self.groups(k, "dev")
-            self.trials_alone[k] = [{"model": m, "prompt": "zero",
-                                     **rates(group, self.flagged_alone(m, k, "dev"))}
-                                    for m in self.models]
-            self.best_alone[k] = max(self.trials_alone[k], key=lambda t: t["macro_f1"])
-
     # -------------------------------------------------------------- stages ---
 
     def every_message(self) -> list[Question]:
-        """What the LLM alone is asked, the same in every fold."""
-        return [q for m in self.models for k in self.folds
-                for q in self.questions_alone(m, k).values()]
+        """What the LLM alone is asked."""
+        return [q for k in self.folds for q in self.questions_alone(k).values()]
 
     def stages(self) -> Iterator[tuple[str, list[Question]]]:
         """Every question of the comparison, in five steps. The next three depend on what the folds
