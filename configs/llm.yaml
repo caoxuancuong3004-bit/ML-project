@@ -5,8 +5,9 @@ version: v0                 # released labels; v1 cannot judge an LLM yet (docs/
 max_fpr: 0.01               # the SVM's threshold: at most 1% false alarms on validation messages
 
 # Second stage. Band, prompt and model are chosen in every fold on its validation messages.
-bands: [0.025, 0.05, 0.075, 0.1]   # share of validation messages just below the threshold;
-                                   # 10% at most: the rest never leaves the computer
+bands: [0.025, 0.05, 0.075]   # share of validation messages just below the threshold. 10% would
+                              # hold 272 instead of 260 of the 305 validation scams that the SVM
+                              # misses, for a third more questions
 neighbours: 8               # examples in the `retrieved` prompt
 
 # Two open models (Apache 2.0) on Google's free API. To use another host, or Ollama on your own
@@ -19,15 +20,16 @@ models:
     per_minute: {requests: 30, input_tokens: 16000}   # limits of the free API, 2026-12-26
     usd_per_mtok: {input: 0.13, output: 0.40}         # price at Amazon Bedrock, 2026-12-26
     prompts: [zero, fixed, retrieved]
-  thorough:                 # 31 billion weights, all used
+  thorough:                 # 31 billion weights, all used; thinks before it answers
     id: gemma-4-31b-it
     url: https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
-    request: {reasoning_effort: high, max_tokens: 8000}   # thinks before it answers; sampling as
-    per_minute: {requests: 30, input_tokens: 16000}       # Google advises for this mode (default)
-    usd_per_mtok: {input: 0.14, output: 0.40}
+    system_start: "<|think|>\n"   # with a system prompt, Gemma 4 thinks only if it starts so
+    request: {reasoning_effort: high, response_format: null, max_tokens: 8000}   # a fixed format
+    per_minute: {requests: 30, input_tokens: 16000}   # would leave no room for thinking; sampling
+    usd_per_mtok: {input: 0.14, output: 0.40}         # as Google advises for this mode (default)
     prompts: [zero, fixed, retrieved]
 
 # Tests of the chosen second stage
 testsets: [nodiac, obf, homoglyph, homoglyph_mapped]   # src.perturb.make_testsets
-repeats: 3                  # ask the same test questions this many times in all
+repeats: 2                  # ask the same test questions this many times in all
 bootstrap: 10000

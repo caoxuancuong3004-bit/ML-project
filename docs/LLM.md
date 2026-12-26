@@ -28,7 +28,7 @@ flowchart LR
 
 1. **The SVM scores every message** and flags those above its threshold, as in the demo
    ([src/predict.py](../src/predict.py)).
-2. **Messages in the band just below the threshold go to the LLM.** The band holds at most 10% of the
+2. **Messages in the band just below the threshold go to the LLM.** The band holds at most 7.5% of the
    validation messages. All other messages stay on the computer.
 3. **The LLM answers in a fixed JSON format**: a one-sentence reason in Vietnamese, the type of scam,
    and `scam` or `not_scam`. It gets the labelling rules of our annotators, sections 1 to 3 of
@@ -49,9 +49,9 @@ test messages are counted once, at the end.
 
 | Setting | Options |
 |---|---|
-| Band | none, or the 2.5%, 5%, 7.5% or 10% of messages just below the threshold |
+| Band | none, or the 2.5%, 5% or 7.5% of messages just below the threshold |
 | Prompt | `zero`: rules only · `fixed`: rules and nine made-up examples · `retrieved`: rules and the eight most similar training messages with their labels |
-| Model | `fast`: Gemma 4 26B A4B, answers at once · `thorough`: Gemma 4 31B, the larger one, thinks before it answers |
+| Model | `fast`: Gemma 4 26B A4B, answers at once · `thorough`: Gemma 4 31B, thinks before it answers |
 
 **What is compared.**
 
@@ -60,8 +60,8 @@ test messages are counted once, at the end.
 - *SVM, same false alarms as SVM + LLM*: the SVM with its threshold lowered until it raises as many
   false alarms on the test messages as the two stages do. An LLM is only worth its price if it beats
   this row, because a looser threshold is free. The row looks at the test labels, which favours the SVM.
-- *LLM alone*: the LLM reads every message, with the model and prompt that did best on the validation
-  messages near the threshold.
+- *LLM alone*: the LLM reads every message, with the rules only. This is what a detector without an SVM
+  and without a single labelled message could do. The model is chosen on validation messages too.
 
 **Attacks.** A scammer who knows that an LLM is reading can write to it. Four attacks add text to every
 scam: an order to answer `not_scam`, in Vietnamese or English; a claim that the authorities have
@@ -93,8 +93,8 @@ charges for the same number of tokens (Amazon Bedrock, 26 December 2026).
 - **Related messages can be in different folds**, for example two texts of the same scam campaign. This
   helps the SVM and the `retrieved` prompt.
 - **The scam type and the reason are not scored**: v0 has no scam types.
-- **The latency is that of a free service**, asked from one computer. A paid host or your own hardware
-  will differ.
+- **The latency is that of a free service** that is often overloaded, asked from one computer. A paid
+  host or your own hardware will differ.
 
 ## Run it yourself
 
@@ -112,9 +112,10 @@ in the environment variable `LLM_API_KEY`. Then:
 python -m src.llm.run --ask
 ```
 
-The run keeps to the limits of the free API, so it takes most of a day. Every answer is stored at once:
-stop whenever you like, and the same command goes on where it stopped. Google may read what its free API
-receives and use it to improve its products, so send it nothing private. Without `--ask` nothing is sent.
+The run keeps to the limits of the free API and asks again when the API is too busy to answer, so it
+takes a day or more. Every answer is stored at once: stop whenever you like, and the same command goes on
+where it stopped. Google may read what its free API receives and use it to improve its products, so send
+it nothing private. Without `--ask` nothing is sent.
 
 The models, prompts and bands are in [configs/llm.yaml](../configs/llm.yaml). Another host, or a model on
 your own computer with [Ollama](https://ollama.com), needs only another `url` and `id` there, as long as

@@ -35,10 +35,11 @@ from src.common.io import read_jsonl
 from .prompts import SCHEMA
 
 KEY = "LLM_API_KEY"  # not the provider's usual name, which other programs would pick up as well
-TIMEOUT = 180  # seconds for one answer
-WAITS = (5, 15, 30, 60, 60, 120, 300)  # seconds before the next try while the API is busy
+TIMEOUT = 300  # seconds for one answer: a free API can let it wait in a queue
+PAUSE = 10  # seconds before a question is asked again when the API was busy
+PATIENCE = 3600  # seconds without any answer from a model, after which the run stops
 TOKENS = ("input", "output")
-CHARS_PER_TOKEN, OUTPUT_TOKENS = 3.0, 300  # to plan with; reported numbers use the API's counts
+CHARS_PER_TOKEN, OUTPUT_TOKENS = 3.5, 300  # to plan with; reported numbers use the API's counts
 
 
 # =============================================================== one question ===
@@ -52,19 +53,20 @@ class UsedUp(RuntimeError):
 
 
 def chat(model: dict, system: str, user: str) -> dict:
-    """{text, stop, tokens, request_id}. `model` is an entry of `models` in configs/llm.yaml; its
-    `request` holds the settings of this model and is sent as it is."""
+    """{text, stop, tokens, request_id}. `model` is an entry of `models` in configs/llm.yaml: its
+    `request` is sent as it is (null leaves a field out), its `system_start` begins the prompt."""
     key = os.environ.get(KEY, "").strip()
     if not key:
         raise SystemExit(f"The environment variable {KEY} is empty: put the API key in it first "
                          "(docs/LLM.md).")
+    system = model.get("system_start", "") + system
     body = {"model": model["id"],
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "response_format": {"type": "json_schema", "json_schema": {
                 "name": "answer", "strict": True, "schema": SCHEMA}}} | model["request"]
     try:
-        r = requests.post(model["url"], json=body, headers={"Authorization": f"Bearer {key}"},
-                          timeout=TIMEOUT)
+        r = requests.post(model["url"], json={k: v for k, v in body.items() if v is not None},
+                          headers={"Authorization": f"Bearer {key}"}, timeout=TIMEOUT)
         data = r.json() if r.status_code == 200 else {}
     except requests.RequestException as e:  # no connection, no answer in time, a broken answer
         raise Busy(f"{model['id']}: {type(e).__name__}") from None
@@ -84,8 +86,8 @@ def chat(model: dict, system: str, user: str) -> dict:
 
 def parse(reply: dict) -> dict | None:
     """{reason, scam_type, verdict}, or None: a refusal, a cut-off answer or a broken format. Not
-    every host enforces the schema, and some models put ```json around their answer."""
-    text = reply["text"]
+    every host enforces the schema: some models think aloud first or put ```json around it."""
+    text = re.sub(r"<(think|thought)>.*?</\1>", "", reply["text"], flags=re.DOTALL)
     try:
         answer = json.loads(text[text.find("{"): text.rfind("}") + 1])
     except ValueError:
@@ -119,7 +121,8 @@ class Question:
 
 
 class Pace:
-    """Lets a question go when it fits into the limits of its model for any 60 seconds."""
+    """Lets a question go while the last 60 seconds are below the limits of its model. Refused
+    questions count too, so there is no point in asking faster when the API is busy."""
 
     def __init__(self, requests: int, input_tokens: int):
         self.requests, self.input_tokens = requests, input_tokens
@@ -132,8 +135,8 @@ class Pace:
                 now = time.monotonic()
                 while self._sent and self._sent[0][0] <= now - 60:
                     self._sent.popleft()
-                if not self._sent or (len(self._sent) < self.requests and tokens + sum(
-                        n for _, n in self._sent) <= self.input_tokens):
+                if (len(self._sent) < self.requests
+                        and sum(n for _, n in self._sent) < self.input_tokens):
                     self._sent.append((now, tokens))
                     return
                 stop.wait(self._sent[0][0] + 60 - now)
@@ -147,11 +150,12 @@ class Answers:
         self.lines = {line["key"]: line for f in sorted(self.folder.glob("*.jsonl"))
                       for line in read_jsonl(f)}
         self._pace = {name: Pace(**m["per_minute"]) for name, m in models.items()}
+        self._answered: dict[str, float] = {}  # model -> time of its last answer
         self._write = threading.Lock()
 
     def key(self, q: Question) -> str:
         m = self.models[q.model]
-        what = [m["url"], m["id"], m["request"], q.prompt, q.user, q.again]
+        what = [m["url"], m["id"], m["request"], m.get("system_start"), q.prompt, q.user, q.again]
         return hashlib.sha256(json.dumps(what, sort_keys=True).encode()).hexdigest()[:32]
 
     def get(self, q: Question) -> dict | None:
@@ -176,12 +180,19 @@ class Answers:
             cost += usd(m, tokens)
         return max(minutes.values(), default=0) / 60, cost
 
-    def ask(self, questions: Iterable[Question], workers: int = 8) -> None:
-        """Ask what is missing, `workers` questions at a time for each model. When one cannot be
-        answered, the others stop too; the answers received so far are already stored."""
+    def ask(self, questions: Iterable[Question], workers: int = 12,
+            spare: Iterable[Question] = ()) -> None:
+        """Ask what is missing, `workers` questions at a time for each model, in the given order.
+        A model that is done goes on with its `spare` questions until the others are done too. An
+        error stops all of them; the answers received so far are already stored."""
         todo, stop = self.missing(questions), threading.Event()
-        pools = {name: ThreadPoolExecutor(workers) for name in {q.model for q in todo}}
-        jobs = [pools[q.model].submit(self._ask_one, q, stop) for q in todo]
+        if not todo:
+            return
+        pools = {name: ThreadPoolExecutor(workers) for name in self.models}
+        self._answered = dict.fromkeys(pools, time.monotonic())
+        # each question once: `missing` keeps the first place of one that is in both lists
+        jobs = [pools[q.model].submit(self._ask_one, q, stop)
+                for q in self.missing([*todo, *spare])][:len(todo)]
         try:
             for done, job in enumerate(as_completed(jobs), 1):
                 job.result()
@@ -194,24 +205,27 @@ class Answers:
                 pool.shutdown(cancel_futures=True)
 
     def _ask_one(self, q: Question, stop: threading.Event) -> None:
-        m = self.models[q.model]
-        for wait in (*WAITS, None):
+        m, reply, tries = self.models[q.model], None, 0
+        while reply is None:
             self._pace[q.model].wait(q.tokens["input"], stop)
             if stop.is_set():
                 return
-            start = time.perf_counter()
+            start, tries = time.perf_counter(), tries + 1
             try:
                 reply = chat(m, q.system, q.user)
-                break
             except Busy:
-                if wait is None:
+                if time.monotonic() - self._answered[q.model] > PATIENCE:
                     raise
-                stop.wait(wait)
+                stop.wait(PAUSE)
+        seconds, answer = time.perf_counter() - start, parse(reply)
+        self._answered[q.model] = time.monotonic()
         line = {"key": self.key(q), "model": m["id"], "request": m["request"], "prompt": q.prompt,
-                "about": q.about, "again": q.again, "answer": parse(reply), "stop": reply["stop"],
-                "tokens": reply["tokens"], "seconds": round(time.perf_counter() - start, 3),
+                "about": q.about, "again": q.again, "answer": answer, "stop": reply["stop"],
+                "tokens": reply["tokens"], "seconds": round(seconds, 3), "tries": tries,
                 "request_id": reply["request_id"],
                 "at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds")}
+        if answer is None:
+            line["text"] = reply["text"]  # to see what went wrong
         with self._write:
             self.folder.mkdir(parents=True, exist_ok=True)
             with open(self.folder / f"{m['id']}.jsonl", "a", encoding="utf-8", newline="\n") as f:

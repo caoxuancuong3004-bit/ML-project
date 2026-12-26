@@ -55,7 +55,7 @@ def plan(exp: Experiment, ask: bool, workers: int) -> list[Question] | None:
     """Print what every step asks and, if wanted, ask it. Returns all questions once every one of
     them has an answer."""
     print(f"{'step':<42}{'questions':>10}{'stored':>8}{'to ask':>8}{'hours':>7}")
-    everything, open_ = [], []
+    everything, open_, spare = [], [], exp.every_message()
     for name, questions in exp.stages():
         everything += questions
         missing, n = exp.answers.missing(questions), len({exp.answers.key(q) for q in questions})
@@ -63,18 +63,20 @@ def plan(exp: Experiment, ask: bool, workers: int) -> list[Question] | None:
         print(f"{name:<42}{n:>10,}{n - len(missing):>8,}{len(missing):>8,}{hours:>7.1f}",
               flush=True)
         if ask:
-            exp.answers.ask(missing, workers)
+            exp.answers.ask(missing, workers, spare)
         else:
             open_ += missing
     open_ = exp.answers.missing(open_)  # a question can belong to two steps
     if not open_:
+        exp.choose_alone()
         return everything
     hours, cost = exp.answers.estimate(open_)
     print(f"Still to ask: {len(open_):,} questions, at least {hours:.1f} hours within the limits "
-          f"of the free API. Cost: 0 USD there, about {cost:.2f} USD at a paid host.")
+          f"of the free API,\nand longer when it is busy, because refused questions count too. "
+          f"Cost: 0 USD there, about {cost:.2f} USD at a paid host.")
     if not exp.trials:
-        print("All steps but the first depend on what the validation answers will choose. Until "
-              "then they are counted with the model and prompt that take longest.")
+        print("The three steps in the middle depend on what the validation answers will choose. "
+              "Until then they are counted\nwith the model and prompt that take longest.")
     return None
 
 
@@ -91,11 +93,12 @@ def test_rows(exp: Experiment, fold: str) -> dict[str, tuple]:
         return p >= matched_threshold(group, p, int(flags[group == GENUINE].sum())), ()
 
     both = second_stage(exp.best[fold])
-    alone = exp.flagged_alone(fold), exp.questions_alone(fold).values()
-    out = {"svm": (p >= theta, ()), "svm_matched_to_svm_llm": matched(both[0]), "svm_llm": both,
-           "llm_alone": alone, "svm_matched_to_llm_alone": matched(alone[0])}
-    return out | {f"svm_llm/{s['model']}/{s['prompt']}": second_stage(s)
-                  for s in exp.every_setup(fold)}
+    each = {m: (exp.flagged_alone(m, fold), exp.questions_alone(m, fold).values())
+            for m in exp.models}
+    alone = each[exp.best_alone[fold]["model"]]
+    return {"svm": (p >= theta, ()), "svm_matched_to_svm_llm": matched(both[0]), "svm_llm": both,
+            "llm_alone": alone, "svm_matched_to_llm_alone": matched(alone[0])
+            } | {f"llm_alone/{m}": row for m, row in each.items()}
 
 
 def fold_row(exp: Experiment, group, flags, questions) -> dict[str, float]:
@@ -125,7 +128,8 @@ def missed_scams(exp: Experiment) -> dict[str, dict]:
 def more_to_the_llm(exp: Experiment, group) -> list[dict]:
     """What if a larger share of the messages went to the LLM (the one that has read them all)?
     Drawn after the fact on the test messages, so no setting may be taken from it."""
-    folds = [(exp.p(k, "clean"), exp.svm[k]["theta"], exp.flagged_alone(k)) for k in exp.folds]
+    folds = [(exp.p(k, "clean"), exp.svm[k]["theta"],
+              exp.flagged_alone(exp.best_alone[k]["model"], k)) for k in exp.folds]
     out = []
     for share in SHARES:
         bands = [(p >= band_edge(p, theta, share)) & (p < theta) for p, theta, _ in folds]
@@ -182,13 +186,15 @@ def without_pilot(exp: Experiment, group, flags: dict) -> dict:
 
 
 def answers_used(exp: Experiment, questions: list[Question]) -> dict:
-    """How many answers the report rests on, what they cost and how many could not be used."""
+    """How many answers the report rests on, what they cost, how often the API refused a question
+    because it was busy, and how many answers could not be used."""
     lines = {exp.answers.key(q): (q.model, exp.answers.get(q)) for q in questions}.values()
     out = {"first": min(a["at"] for _, a in lines), "last": max(a["at"] for _, a in lines)}
     for name, spec in exp.models.items():
         own = [a for model, a in lines if model == name]
         tokens = {t: sum(a["tokens"][t] for a in own) for t in TOKENS}
         out[name] = {"id": spec["id"], "request": spec["request"], "answers": len(own),
+                     "refused": sum(a["tries"] - 1 for a in own),
                      "tokens": tokens, "usd": usd(spec, tokens),
                      "unusable": dict(Counter(a["stop"] for a in own if a["answer"] is None))}
     return out
@@ -209,7 +215,8 @@ def report(exp: Experiment, questions: list[Question]) -> dict:
         "prompts": {s["prompt"]: version(s["prompt"]) for s in exp.setups([0])},
         "answers": answers_used(exp, questions),
         "folds": {k: {"theta": exp.svm[k]["theta"], "second_stage": exp.best[k],
-                      "llm_alone": exp.alone[k], "validation": exp.trials[k]} for k in exp.folds},
+                      "llm_alone": exp.best_alone[k], "validation": exp.trials[k],
+                      "validation_llm_alone": exp.trials_alone[k]} for k in exp.folds},
         "test": {n: over_folds([fold_row(exp, groups[k], *rows[k][n]) for k in exp.folds])
                  for n in names},
         "test_pooled": {n: rates(group, flags[n]) for n in names},
@@ -226,13 +233,15 @@ def trace(exp: Experiment) -> list[dict]:
     """One line per test message: how the flags of the main rows came about."""
     out = []
     for k in exp.folds:
-        sent, alone = exp.questions(exp.best[k], k, "clean"), exp.questions_alone(k)
+        sent = exp.questions(exp.best[k], k, "clean")
+        alone = {m: exp.questions_alone(m, k) for m in exp.models}
         flags, theta = exp.flagged(exp.best[k], k, "clean"), exp.svm[k]["theta"]
         for (i, v), flag in zip(exp.scores(k, "clean").items(), flags, strict=True):
             out.append({"id": i, "fold": k, "y": exp.records[i]["y"], "p": v["p"], "theta": theta,
                         "svm": bool(v["p"] >= theta), "sent": i in sent, "svm_llm": bool(flag),
                         "second_stage": exp.answers.get(sent[i])["answer"] if i in sent else None,
-                        "llm_alone": exp.answers.get(alone[i])["answer"]})
+                        "llm_alone": {m: exp.answers.get(qs[i])["answer"]
+                                      for m, qs in alone.items()}})
     return out
 
 
@@ -261,9 +270,9 @@ def difference(b: dict) -> str:
 
 
 def label(row: str) -> str:
-    """Name of a row, for example "SVM + LLM (small, zero)"."""
-    name, *setup = row.split("/")
-    return ROWS[name] + (f" ({', '.join(setup)})" if setup else "")
+    """Name of a row, for example "LLM alone (fast)"."""
+    name, *model = row.split("/")
+    return ROWS[name] + (f" ({model[0]})" if model else "")
 
 
 def table(title: str, header: list[str], rows: list[list[str]]) -> str:
@@ -283,8 +292,8 @@ def markdown(r: dict) -> str:
         s = {"svm_llm": f["second_stage"], "llm_alone": f["llm_alone"]}.get(name)
         if not s or not s["model"]:
             return "–"
-        band = f", band {100 * s['band']:g}%" if name == "svm_llm" else ""
-        return f"{s['model']}, {s['prompt']}{band}"
+        return (f"{s['model']}, {s['prompt']}, band {100 * s['band']:g}%" if name == "svm_llm"
+                else s["model"])
 
     def row_rewritten(part, s):
         n = s["scams_read"]
@@ -301,8 +310,7 @@ def markdown(r: dict) -> str:
             trials.setdefault((t["model"], t["prompt"], t["band"]), []).append(t)
     return "\n\n".join([
         table("Test messages, mean ± SD over folds", head, [test_row(n) for n in main]),
-        table("Every model and prompt, each with its own best band", head,
-              [test_row(n) for n in r["test"] if "/" in n]),
+        table("LLM alone, each model", head, [test_row(n) for n in r["test"] if "/" in n]),
         table("Per fold", ["Fold", "", *RATES.values(), "Read by the LLM", "Chosen"],
               [[k, label(n), *(pct(r["test"][n]["folds"][j][key]) for key in [*RATES, "sent"]),
                 chosen(n, f)]
@@ -365,15 +373,16 @@ def log_runs(exp: Experiment, r: dict, config: str, runs_csv: Path) -> None:
                 ("svm", "svm_char_url_aug", svm["macro_f1"], theta),
                 ("svm_llm", "svm_llm", best["macro_f1"],
                  f"{theta}{llm(best)} band={best['band']}"),
-                ("llm_alone", "llm_alone", None, "data=v0" + llm(f["llm_alone"]))):
+                ("llm_alone", "llm_alone", f["llm_alone"]["macro_f1"],
+                 "data=v0" + llm(f["llm_alone"]))):
             append_run({**every, "model": model, "fold": k, "notes": notes,
-                        "val_macro_f1": "" if val is None else f"{val:.4f}",
+                        "val_macro_f1": f"{val:.4f}",
                         "test_macro_f1": f"{r['test'][name]['folds'][j]['macro_f1']:.4f}"},
                        runs_csv)
 
 
 def run(config: str = CONFIG, overrides: list[str] | dict | None = None, dry_run: bool = False,
-        ask: bool = False, workers: int = 8, cache: Path = CACHE, metrics: Path = METRICS,
+        ask: bool = False, workers: int = 12, cache: Path = CACHE, metrics: Path = METRICS,
         runs_csv: Path = paths.RUNS_CSV) -> dict | None:
     exp = Experiment(load_config(config, overrides), cache)
     try:
@@ -408,7 +417,7 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE")
     ap.add_argument("--dry-run", action="store_true", help="only count the questions")
     ap.add_argument("--ask", action="store_true", help="ask what is missing")
-    ap.add_argument("--workers", type=int, default=8, help="questions per model at the same time")
+    ap.add_argument("--workers", type=int, default=12, help="questions per model at the same time")
     a = ap.parse_args(argv)
     run(a.config, a.overrides, a.dry_run, a.ask, a.workers)
 

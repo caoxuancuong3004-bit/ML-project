@@ -90,6 +90,7 @@ def world(tmp_path_factory):
         result = run(**where, ask=True)
     exp.answers = Answers(exp.models, where["cache"] / "answers")
     questions = [q for _, step in exp.stages() for q in step]
+    exp.choose_alone()
     return SimpleNamespace(root=root, where=where, records=records, llm=llm, exp=exp,
                            questions=questions, result=result,
                            asked_without_a_yes=asked_without_a_yes)
@@ -141,15 +142,13 @@ def test_attacks_are_measured(world):
         assert part["svm_llm"]["recall"]["mean"] >= part["svm"]["recall"]["mean"]
 
 
-def test_every_setup_has_its_own_best_band(world):
-    for k, (no_llm, *trials) in world.exp.trials.items():
-        setups = world.exp.every_setup(k)
-        assert len(setups) == 6
-        for s in setups:
-            own = [t for t in trials if (t["model"], t["prompt"]) == (s["model"], s["prompt"])]
-            assert s["macro_f1"] == max(t["macro_f1"] for t in [no_llm, *own])
-            assert s in own or (s["band"] == 0 and s["macro_f1"] == no_llm["macro_f1"])
-        assert max(s["macro_f1"] for s in setups) == world.exp.best[k]["macro_f1"]
+def test_best_setup_wins_on_validation(world):
+    for best, trials in ((world.exp.best, world.exp.trials),
+                         (world.exp.best_alone, world.exp.trials_alone)):
+        for k, tried in trials.items():
+            assert best[k]["macro_f1"] == max(t["macro_f1"] for t in tried)
+    assert {len(t) for t in world.exp.trials.values()} == {1 + 2 * 2 * 3}  # 1: no LLM
+    assert {len(t) for t in world.exp.trials_alone.values()} == {2}
 
 
 def test_files_can_be_traced_and_committed(world):
@@ -184,14 +183,19 @@ def test_examples_come_from_the_training_part_only(world):
 
 def test_test_labels_cannot_change_the_choice(world):
     exp, records, folds = world.exp, world.exp.records, world.exp.folds
-    before = {k: (exp.best[k], exp.alone[k], exp.trials[k]) for k in folds}
+
+    def choice(k):
+        return exp.best[k], exp.trials[k], exp.best_alone[k], exp.trials_alone[k]
+
+    before = {k: choice(k) for k in folds}
     try:
         for k, fold in folds.items():
             exp.folds = {k: fold}
             exp.records = records | {i: {**records[i], "y": 1 - records[i]["y"]}
                                      for i in fold["test"]}
             exp.choose()
-            assert (exp.best[k], exp.alone[k], exp.trials[k]) == before[k]
+            exp.choose_alone()
+            assert choice(k) == before[k]
     finally:
         exp.records, exp.folds = records, folds
 
@@ -306,10 +310,14 @@ def test_unusable_answer_leaves_the_svm_verdict(tmp_path, monkeypatch, bad):
     answers = ask(tmp_path, monkeypatch, lambda *_: reply(**bad), [question(1)])
     assert answers.says_scam(question(1)) is None  # not flagged by the second stage
     assert not answers.missing([question(1)])
+    assert answers.get(question(1))["text"] == bad["text"]  # to see what went wrong
 
 
-def test_code_fence_around_the_answer_is_fine():
-    assert client.parse(reply(text=f"```json\n{reply()['text']}\n```"))["verdict"] == "scam"
+@pytest.mark.parametrize("text", [
+    "```json\n{}\n```", "<thought>Is it {scam}?\nNo link.</thought>\n\n{}", "<think></think>{}"])
+def test_text_around_the_answer_is_fine(text):
+    text = text[::-1].replace("}{", reply()["text"][::-1], 1)[::-1]  # the last {} is the answer
+    assert client.parse(reply(text=text))["verdict"] == "scam"
 
 
 def test_an_error_stops_the_run_and_keeps_the_answers(tmp_path, monkeypatch):
@@ -334,11 +342,33 @@ def test_a_busy_api_is_asked_again(tmp_path, monkeypatch):
             raise Busy("429")
         return reply()
 
-    monkeypatch.setattr(client, "WAITS", (0, 0, 0))
-    assert ask(tmp_path, monkeypatch, chat, [question(1)]).says_scam(question(1))
-    with pytest.raises(Busy):
+    monkeypatch.setattr(client, "PAUSE", 0.01)
+    answers = ask(tmp_path, monkeypatch, chat, [question(1)])
+    assert answers.says_scam(question(1)) and answers.get(question(1))["tries"] == 3
+    monkeypatch.setattr(client, "PATIENCE", 0.1)
+    with pytest.raises(Busy):  # not one answer for so long: something is wrong
         ask(tmp_path, monkeypatch, chat, [question(2)])
-    assert tries == {"message 1": 3, "message 2": 4}
+    assert tries["message 2"] > 1
+
+
+def test_a_model_that_is_done_goes_on_with_spare_questions(tmp_path, monkeypatch):
+    spare_asked = threading.Event()
+
+    def chat(model, system, user):
+        if user == "spare":
+            spare_asked.set()
+        elif model["id"] == "slow":  # answers only once the other model was asked something else
+            assert spare_asked.wait(10)
+        return reply()
+
+    monkeypatch.setattr(client, "chat", chat)
+    spec = load_config(CONFIG)["models"]["fast"] | {"per_minute": NO_LIMIT}
+    answers = Answers({m: spec | {"id": m} for m in ("quick", "slow")}, tmp_path)
+    own = [Question(m, "zero-1", "rules", "own", "") for m in ("quick", "slow")]
+    spare = [Question(m, "zero-1", "rules", "spare", "") for m in ("quick", "slow")]
+    answers.ask(own, workers=1, spare=spare)
+    assert not answers.missing([*own, spare[0]])
+    answers.ask([], spare=spare)  # spare questions alone are no reason to ask
 
 
 def test_pace_stays_within_the_limits(monkeypatch):
@@ -351,14 +381,14 @@ def test_pace_stays_within_the_limits(monkeypatch):
             clock.now += seconds
 
     pace, sent = Pace(requests=5, input_tokens=1000), []
-    for tokens in [100] * 12 + [400] * 6 + [5000, 10]:  # one alone is too long: it goes anyway
+    for tokens in [100] * 12 + [400] * 6 + [5000, 10]:
         pace.wait(tokens, Stop())
         sent.append((clock.now, tokens))
         clock.now += 1
     for start, _ in sent:
         minute = [n for at, n in sent if start <= at < start + 60]
-        assert len(minute) <= 5 and (sum(minute) <= 1000 or minute == [5000])
-    assert clock.now < 9 * 60  # and it does not wait longer than needed
+        assert len(minute) <= 5 and sum(minute[:-1]) < 1000  # the last one may cross the limit
+    assert clock.now < 7 * 60  # and it does not wait longer than needed
 
 
 # ================================================================= the API ===
@@ -421,6 +451,17 @@ def test_no_answer_in_time_is_busy(monkeypatch):
     monkeypatch.setattr(client.requests, "post", post)
     with pytest.raises(Busy, match="Timeout"):
         client.chat(load_config(CONFIG)["models"]["fast"], "rules", "message")
+
+
+def test_settings_of_one_model(monkeypatch):
+    sent = {}
+    monkeypatch.setenv(client.KEY, "very-secret")
+    monkeypatch.setattr(client.requests, "post", lambda url, json, **_: (
+        sent.update(json), Response(200, {}))[1])
+    client.chat({"id": "m", "url": "u", "system_start": "<|think|>", "request": {
+        "reasoning_effort": "high", "response_format": None}}, "rules", "message")
+    assert sent["messages"][0]["content"] == "<|think|>rules"
+    assert sent["reasoning_effort"] == "high" and "response_format" not in sent
 
 
 def test_blocked_question_is_an_unusable_answer(monkeypatch):
