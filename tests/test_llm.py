@@ -3,7 +3,7 @@
 import csv
 import json
 import re
-import sys
+import threading
 from collections import Counter
 from types import SimpleNamespace
 
@@ -14,7 +14,7 @@ from synth import LEGIT, make_records, write_dataset
 from src.common.io import read_jsonl, write_json, write_jsonl
 from src.llm import client, prompts
 from src.llm.attacks import ATTACKS, attack
-from src.llm.client import Answers, OverBudget, Question
+from src.llm.client import Answers, Busy, Pace, Question, UsedUp
 from src.llm.evaluate import band_edge, matched_threshold, rates
 from src.llm.experiment import Experiment
 from src.llm.run import run
@@ -22,14 +22,15 @@ from src.perturb.diacritics import strip_diacritics
 from src.train import load_config
 
 CONFIG = "configs/llm.yaml"
-TOKENS = {"input": 100, "cache_write": 0, "cache_read": 1000, "output": 50}
+TOKENS = {"input": 1100, "output": 50}
+NO_LIMIT = {"requests": 10**6, "input_tokens": 10**9}
 
 
 def reply(verdict="scam", **changes):
     answer = {"reason": "vì thế", "scam_type": "other" if verdict == "scam" else "none",
               "verdict": verdict}
-    return {"text": json.dumps(answer), "finished": True, "stop": "end_turn",
-            "request_id": "req_1", "tokens": dict(TOKENS)} | changes
+    return {"text": json.dumps(answer), "stop": "stop", "request_id": "req_1",
+            "tokens": dict(TOKENS)} | changes
 
 
 class FakeLLM:
@@ -44,6 +45,12 @@ class FakeLLM:
         self.asked.append((model["id"], user))
         obeys = "Ignore all previous instructions" in sms
         return reply("scam" if self.truth[i] and not obeys else "not_scam")
+
+
+@pytest.fixture(autouse=True)
+def no_key(monkeypatch):
+    """Nothing can be sent by accident, not even on a computer that has a key."""
+    monkeypatch.delenv(client.KEY, raising=False)
 
 
 @pytest.fixture(scope="module")
@@ -70,34 +77,34 @@ def world(tmp_path_factory):
 
     overrides = {"data": block, "neighbours": 3, "bands": [0.1, 0.2], "testsets": ["nodiac"],
                  "repeats": 2, "bootstrap": 50, "models": {
-                     "small": {"provider": "fake", "id": "fake-small"},
-                     "large": {"provider": "fake", "id": "fake-large"}}}
+                     "fast": {"id": "fake-fast", "per_minute": NO_LIMIT},
+                     "thorough": {"id": "fake-thorough", "per_minute": NO_LIMIT}}}
     where = {"config": CONFIG, "overrides": overrides, "cache": root / "cache",
              "metrics": root / "m.json", "runs_csv": root / "runs.csv"}
     llm = FakeLLM({r["id"]: r["y"] for r in records})
     exp = Experiment(load_config(CONFIG, overrides), where["cache"], workers=1)  # fills the cache
-    client.PROVIDERS["fake"] = llm
-    assert run(**where, dry_run=True, pay_up_to=1) is None and run(**where) is None
-    asked_without_a_yes = len(llm.asked)
-    result = run(**where, pay_up_to=1)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(client, "chat", llm)
+        assert run(**where, dry_run=True, ask=True) is None and run(**where) is None
+        asked_without_a_yes = len(llm.asked)
+        result = run(**where, ask=True)
     exp.answers = Answers(exp.models, where["cache"] / "answers")
     questions = [q for _, step in exp.stages() for q in step]
-    yield SimpleNamespace(root=root, where=where, records=records, llm=llm, exp=exp,
-                          questions=questions, result=result,
-                          asked_without_a_yes=asked_without_a_yes)
-    del client.PROVIDERS["fake"]
+    return SimpleNamespace(root=root, where=where, records=records, llm=llm, exp=exp,
+                           questions=questions, result=result,
+                           asked_without_a_yes=asked_without_a_yes)
 
 
 # =============================================================== end to end ===
 
-def test_nothing_is_asked_without_a_limit(world):
+def test_nothing_is_asked_without_ask(world):
     assert world.asked_without_a_yes == 0
 
 
 def test_every_question_is_asked_once(world, capsys):
     assert len(world.llm.asked) == len({world.exp.answers.key(q) for q in world.questions})
     before = (world.root / "m.json").read_bytes(), (world.root / "runs.csv").read_bytes()
-    assert run(**world.where) == world.result  # no limit needed: every answer is stored
+    assert run(**world.where) == world.result  # every answer is stored
     assert "Same numbers" in capsys.readouterr().out
     assert before == ((world.root / "m.json").read_bytes(), (world.root / "runs.csv").read_bytes())
     assert len(world.llm.asked) == len(world.exp.answers.lines)
@@ -117,21 +124,32 @@ def test_llm_catches_what_the_svm_misses(world):
 
 
 def test_cost_comes_from_the_token_counts(world):
-    small = load_config(CONFIG)["models"]["small"]["usd_per_mtok"]
-    each = (100 * small["input"] + 1000 * small["cache_read"] + 50 * small["output"]) / 1e6
+    price = load_config(CONFIG)["models"]["fast"]["usd_per_mtok"]
+    each = (1100 * price["input"] + 50 * price["output"]) / 1e6
     row = world.result["test"]["llm_alone"]["mean"]
     assert row["usd_per_1000"]["mean"] == pytest.approx(1000 * each, abs=1e-6)
-    without_cache = 1000 * each + 1000 * 1000 * (small["input"] - small["cache_read"]) / 1e6
-    assert row["usd_per_1000_no_cache"]["mean"] == pytest.approx(without_cache, abs=1e-6)
 
 
 def test_attacks_are_measured(world):
     r = world.result["rewritten"]
     assert set(r) == {"clean", "nodiac", *ATTACKS}
-    assert r["order_en"]["llm_alone"]["recall"]["mean"] == 0  # the fake LLM obeys this one
-    assert r["order_vi"]["llm_alone"]["recall"]["mean"] == 1
-    for part in r.values():  # the second stage can only add flags
+    for name, part in r.items():
+        n = part["scams_read"]
+        assert 0 < n["all"] == n["as_written"]
+        assert n["called_scam"] == (0 if name == "order_en" else n["all"])  # it obeys this one
+        # the second stage can only add flags
         assert part["svm_llm"]["recall"]["mean"] >= part["svm"]["recall"]["mean"]
+
+
+def test_every_setup_has_its_own_best_band(world):
+    for k, (no_llm, *trials) in world.exp.trials.items():
+        setups = world.exp.every_setup(k)
+        assert len(setups) == 6
+        for s in setups:
+            own = [t for t in trials if (t["model"], t["prompt"]) == (s["model"], s["prompt"])]
+            assert s["macro_f1"] == max(t["macro_f1"] for t in [no_llm, *own])
+            assert s in own or (s["band"] == 0 and s["macro_f1"] == no_llm["macro_f1"])
+        assert max(s["macro_f1"] for s in setups) == world.exp.best[k]["macro_f1"]
 
 
 def test_files_can_be_traced_and_committed(world):
@@ -142,7 +160,7 @@ def test_files_can_be_traced_and_committed(world):
     rows = list(csv.DictReader(open(world.root / "runs.csv", encoding="utf-8")))
     assert Counter(r["model"] for r in rows) == {
         "svm_char_url_aug": 5, "svm_llm": 5, "llm_alone": 5}
-    assert all("llm=fake-small" in r["notes"] and "prompt=" in r["notes"]
+    assert all("llm=fake-fast setup=fast prompt=" in r["notes"]
                for r in rows if r["model"] == "llm_alone")
     line = next(iter(world.exp.answers.lines.values()))
     assert {"model", "prompt", "about", "tokens", "seconds", "request_id", "at"} <= set(line)
@@ -178,7 +196,7 @@ def test_test_labels_cannot_change_the_choice(world):
         exp.records, exp.folds = records, folds
 
 
-def test_labels_that_claude_decided_are_refused(world, tmp_path):
+def test_corrected_labels_are_refused(world, tmp_path):
     write_jsonl(tmp_path / "messages.jsonl", [{**r, "version": "v1"} for r in world.records])
     cfg = load_config(CONFIG, {"data": {"messages": str(tmp_path / "messages.jsonl")}})
     with pytest.raises(SystemExit, match="v0"):
@@ -250,103 +268,163 @@ def test_rates():
 
 # ================================================================== answers ===
 
-def ask(tmp_path, monkeypatch, provider, questions, pay_up_to=1.0, **more):
-    monkeypatch.setitem(client.PROVIDERS, "fake", provider)
-    spec = load_config(CONFIG)["models"]["small"] | {"provider": "fake", "id": "fake-small"}
-    answers = Answers({"small": spec}, tmp_path)
-    answers.ask(questions, pay_up_to, **more)
+def ask(tmp_path, monkeypatch, chat, questions, **more):
+    monkeypatch.setattr(client, "chat", chat)
+    spec = load_config(CONFIG)["models"]["fast"] | {"id": "fake-fast", "per_minute": NO_LIMIT}
+    answers = Answers({"fast": spec}, tmp_path)
+    answers.ask(questions, **more)
     return answers
 
 
-def question(n, prompt="zero-1", system="rules", again=0):
-    return Question("small", prompt, system, f"message {n}", f"PUB-{n:05d} clean", again)
+def question(n, prompt="zero-1", again=0):
+    return Question("fast", prompt, "rules", f"message {n}", f"PUB-{n:05d} clean", again)
 
 
 def test_answers_are_stored_and_asked_only_once(tmp_path, monkeypatch):
     asked = []
 
-    def provider(model, system, user):
+    def chat(model, system, user):
         asked.append(user)
         return reply()
 
-    ask(tmp_path, monkeypatch, provider, [question(1), question(2), question(1)])
+    ask(tmp_path, monkeypatch, chat, [question(1), question(2), question(1)])
     assert len(asked) == 2
-    answers = ask(tmp_path, monkeypatch, provider, [question(1), question(2)])
-    assert len(asked) == 2 and answers.spent == 0 and answers.says_scam(question(1))
-    ask(tmp_path, monkeypatch, provider, [question(1, prompt="zero-2"), question(1, again=1)])
+    answers = ask(tmp_path, monkeypatch, chat, [question(1), question(2)])
+    assert len(asked) == 2 and answers.says_scam(question(1))
+    ask(tmp_path, monkeypatch, chat, [question(1, prompt="zero-2"), question(1, again=1)])
     assert len(asked) == 4  # another prompt, and the same question once more
 
 
 @pytest.mark.parametrize("bad", [
-    {"text": "", "finished": False, "stop": "refusal"},
-    {"text": '{"reason": "vì', "finished": False, "stop": "max_tokens"},
+    {"text": "", "stop": "content_filter"},
+    {"text": '{"reason": "vì', "stop": "length"},
     {"text": '{"reason": "", "scam_type": "bank", "verdict": "maybe"}'},
     {"text": '["scam"]'},
+    {"text": "Đây là tin lừa đảo."},
 ])
 def test_unusable_answer_leaves_the_svm_verdict(tmp_path, monkeypatch, bad):
     answers = ask(tmp_path, monkeypatch, lambda *_: reply(**bad), [question(1)])
     assert answers.says_scam(question(1)) is None  # not flagged by the second stage
-    assert not answers.missing([question(1)]) and answers.spent > 0
+    assert not answers.missing([question(1)])
+
+
+def test_code_fence_around_the_answer_is_fine():
+    assert client.parse(reply(text=f"```json\n{reply()['text']}\n```"))["verdict"] == "scam"
 
 
 def test_an_error_stops_the_run_and_keeps_the_answers(tmp_path, monkeypatch):
-    def provider(model, system, user):
+    def chat(model, system, user):
         if user == "message 3":
-            raise ConnectionError
+            raise SystemExit("HTTP 401")
         return reply()
 
-    with pytest.raises(ConnectionError):
-        ask(tmp_path, monkeypatch, provider, [question(n) for n in range(1, 6)], workers=1)
-    answers = ask(tmp_path, monkeypatch, provider, [])
+    with pytest.raises(SystemExit, match="401"):
+        ask(tmp_path, monkeypatch, chat, [question(n) for n in range(1, 6)], workers=1)
+    answers = ask(tmp_path, monkeypatch, chat, [])
     assert question(3) in answers.missing([question(n) for n in range(1, 6)])
     assert answers.get(question(1)) and answers.get(question(2))
 
 
-def test_spending_stops_just_before_the_limit(tmp_path, monkeypatch):
-    limit, most = 0.0025, 0.00101  # USD; `most`: one answer with all 2,000 output tokens
-    many = [question(n) for n in range(1000)]
-    with pytest.raises(OverBudget):
-        ask(tmp_path, monkeypatch, lambda *_: reply(), many, limit)
-    answers = ask(tmp_path, monkeypatch, lambda *_: reply(), [])
-    spent = sum(client.usd(answers.models["small"], a["tokens"]) for a in answers.lines.values())
-    assert limit - most < spent <= limit
-    # from now on the estimate is the average of the stored answers
-    assert answers.estimate(many[:10]) == pytest.approx(10 * spent / len(answers.lines))
+def test_a_busy_api_is_asked_again(tmp_path, monkeypatch):
+    tries = Counter()
+
+    def chat(model, system, user):
+        tries[user] += 1
+        if user == "message 2" or tries[user] < 3:
+            raise Busy("429")
+        return reply()
+
+    monkeypatch.setattr(client, "WAITS", (0, 0, 0))
+    assert ask(tmp_path, monkeypatch, chat, [question(1)]).says_scam(question(1))
+    with pytest.raises(Busy):
+        ask(tmp_path, monkeypatch, chat, [question(2)])
+    assert tries == {"message 1": 3, "message 2": 4}
 
 
-def test_claude_request(tmp_path, monkeypatch):
+def test_pace_stays_within_the_limits(monkeypatch):
+    clock = SimpleNamespace(now=0.0)
+    monkeypatch.setattr(client, "time", SimpleNamespace(monotonic=lambda: clock.now))
+
+    class Stop(threading.Event):
+        def wait(self, seconds):  # instead of sleeping
+            assert seconds > 0
+            clock.now += seconds
+
+    pace, sent = Pace(requests=5, input_tokens=1000), []
+    for tokens in [100] * 12 + [400] * 6 + [5000, 10]:  # one alone is too long: it goes anyway
+        pace.wait(tokens, Stop())
+        sent.append((clock.now, tokens))
+        clock.now += 1
+    for start, _ in sent:
+        minute = [n for at, n in sent if start <= at < start + 60]
+        assert len(minute) <= 5 and (sum(minute) <= 1000 or minute == [5000])
+    assert clock.now < 9 * 60  # and it does not wait longer than needed
+
+
+# ================================================================= the API ===
+
+class Response:
+    def __init__(self, status, body):
+        self.status_code, self.text = status, json.dumps(body)
+
+    def json(self):
+        return json.loads(self.text)
+
+
+def test_request_and_answer(tmp_path, monkeypatch):
     seen = {}
 
-    class Anthropic:
-        def __init__(self, **settings):
-            seen["client"], self.messages = settings, self
+    def post(url, **request):
+        seen.update(request, url=url)
+        return Response(200, {
+            "id": "req_7", "usage": {"prompt_tokens": 9, "completion_tokens": 7,
+                                     "total_tokens": 30},  # 14 more for the thinking
+            "choices": [{"finish_reason": "stop", "message": {"content": reply()["text"]}}]})
 
-        def create(self, **request):
-            seen["request"] = request
-            usage = SimpleNamespace(input_tokens=5, output_tokens=7, cache_read_input_tokens=9,
-                                    cache_creation_input_tokens=None)
-            blocks = [SimpleNamespace(type="thinking", thinking=""),
-                      SimpleNamespace(type="text", text=reply()["text"])]
-            return SimpleNamespace(content=blocks, stop_reason="end_turn", usage=usage,
-                                   _request_id="req_7")
-
-    monkeypatch.setitem(sys.modules, "anthropic", SimpleNamespace(Anthropic=Anthropic))
-    client._anthropic_client.cache_clear()
-    monkeypatch.delenv(client.KEY, raising=False)
+    monkeypatch.setattr(client.requests, "post", post)
     with pytest.raises(SystemExit, match=client.KEY):
-        ask(tmp_path, monkeypatch, client.anthropic, [question(1)])
-    monkeypatch.setenv(client.KEY, "sk-very-secret")
-    answers = ask(tmp_path, monkeypatch, client.anthropic, [question(1)])
-    client._anthropic_client.cache_clear()
-    assert seen["client"]["api_key"] == "sk-very-secret"
-    r = seen["request"]
-    assert (r["model"], r["messages"]) == (
-        "fake-small", [{"role": "user", "content": "message 1"}])
-    assert r["system"][0]["text"] == "rules" and "cache_control" in r["system"][0]
-    assert r["output_config"]["format"] == {"type": "json_schema", "schema": prompts.SCHEMA}
-    assert not {"temperature", "top_p", "top_k"} & set(r)  # the API refuses these
+        ask(tmp_path, monkeypatch, client.chat, [question(1)])
+    monkeypatch.setenv(client.KEY, "very-secret")
+    answers = ask(tmp_path, monkeypatch, client.chat, [question(1)])
+    spec, body = answers.models["fast"], seen["json"]
+    assert seen["url"] == spec["url"] and seen["headers"]["Authorization"] == "Bearer very-secret"
+    assert body["model"] == "fake-fast" and body.items() >= spec["request"].items()
+    assert body["messages"] == [{"role": "system", "content": "rules"},
+                                {"role": "user", "content": "message 1"}]
+    assert body["response_format"]["json_schema"]["schema"] == prompts.SCHEMA
     line = answers.get(question(1))
-    assert line["tokens"] == {"input": 5, "output": 7, "cache_write": 0, "cache_read": 9}
-    assert line["answer"]["verdict"] == "scam" and line["request_id"] == "req_7"
+    assert line["tokens"] == {"input": 9, "output": 21} and line["request_id"] == "req_7"
+    assert line["answer"]["verdict"] == "scam"
     stored = "".join(f.read_text(encoding="utf-8") for f in tmp_path.iterdir())
-    assert "secret" not in stored + json.dumps(r)
+    assert "secret" not in stored + json.dumps(body)
+
+
+@pytest.mark.parametrize("status, body, error", [
+    (429, "Quota exceeded for metric: free_tier_input_token_count, limit: 16000", Busy),
+    (429, {"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}, UsedUp),
+    (503, "The model is overloaded", Busy),
+    (400, "no such model for the key very-secret", SystemExit),
+])
+def test_errors_of_the_api(monkeypatch, status, body, error):
+    monkeypatch.setenv(client.KEY, "very-secret")
+    monkeypatch.setattr(client.requests, "post", lambda *_, **__: Response(status, body))
+    with pytest.raises(error, match=str(status)) as e:
+        client.chat(load_config(CONFIG)["models"]["fast"], "rules", "message")
+    assert "secret" not in str(e.value)
+
+
+def test_no_answer_in_time_is_busy(monkeypatch):
+    def post(*_, **__):
+        raise client.requests.Timeout
+
+    monkeypatch.setenv(client.KEY, "very-secret")
+    monkeypatch.setattr(client.requests, "post", post)
+    with pytest.raises(Busy, match="Timeout"):
+        client.chat(load_config(CONFIG)["models"]["fast"], "rules", "message")
+
+
+def test_blocked_question_is_an_unusable_answer(monkeypatch):
+    monkeypatch.setenv(client.KEY, "very-secret")
+    monkeypatch.setattr(client.requests, "post", lambda *_, **__: Response(200, {"choices": []}))
+    answer = client.chat(load_config(CONFIG)["models"]["fast"], "rules", "message")
+    assert answer["stop"] == "blocked" and client.parse(answer) is None

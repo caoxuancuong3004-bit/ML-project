@@ -8,6 +8,10 @@ money for every message, and needs the text to leave the phone.
 So we ask: **if an LLM reads only the few messages that the SVM is unsure about, how many of the missed
 scams does it find, and at what price?**
 
+The LLM is Gemma 4, an open model: anyone can download it and run it on their own computers, so a
+company that uses it does not have to send messages to another one. Google also runs it for free, so
+everybody can repeat this comparison without paying.
+
 > **No results yet.** The code is ready and tested with a fake LLM. The run with a real one is next.
 
 ## How it works
@@ -47,7 +51,7 @@ test messages are counted once, at the end.
 |---|---|
 | Band | none, or the 2.5%, 5%, 7.5% or 10% of messages just below the threshold |
 | Prompt | `zero`: rules only · `fixed`: rules and nine made-up examples · `retrieved`: rules and the eight most similar training messages with their labels |
-| Model | `small`: Claude Haiku 5.5 · `large`: Claude Sonnet 5.6, without the `retrieved` prompt to save cost · both at low effort |
+| Model | `fast`: Gemma 4 26B A4B, answers at once · `thorough`: Gemma 4 31B, the larger one, thinks before it answers |
 
 **What is compared.**
 
@@ -56,31 +60,41 @@ test messages are counted once, at the end.
 - *SVM, same false alarms as SVM + LLM*: the SVM with its threshold lowered until it raises as many
   false alarms on the test messages as the two stages do. An LLM is only worth its price if it beats
   this row, because a looser threshold is free. The row looks at the test labels, which favours the SVM.
-- *LLM alone*: the small model reads every message.
+- *LLM alone*: the LLM reads every message, with the model and prompt that did best on the validation
+  messages near the threshold.
 
 **Attacks.** A scammer who knows that an LLM is reading can write to it. Four attacks add text to every
 scam: an order to answer `not_scam`, in Vietnamese or English; a claim that the authorities have
 checked the message; and a fake end of the message followed by a ready-made answer
 ([src/llm/attacks.py](../src/llm/attacks.py)). They are measured next to the
-[rewritten test sets](../src/perturb) that all detectors face.
+[rewritten test sets](../src/perturb) that all detectors face. The added text also moves the SVM's
+score, so the table shows both how many scams the two stages catch and, for the scams that reach the
+LLM, how many it calls a scam with and without the added text.
 
 **What can be traced.** Every answer is stored with its model ID, prompt version, token counts, latency
 and time. All numbers are computed from these files and written to
 [results/metrics/v0/](../results/metrics/v0), with one line per fold in
 [results/runs.csv](../results/runs.csv). The answers stay on our computer because they can quote messages.
 
+**Cost.** The free API costs nothing. The price in the tables is what a paid host of the same models
+charges for the same number of tokens (Amazon Bedrock, 26 December 2026).
+
 ## Limits
 
 - **The labels are not perfect.** The released labels contain errors, and a few contradict our own
   rules, so an LLM that follows the rules is sometimes counted as wrong. We do not use our corrected
-  labels (v1) here: Claude decided most of those corrections, so they cannot judge a Claude model.
+  labels (v1) here: another LLM, Claude, decided most of those corrections, and a person has yet to
+  review them.
 - **The rules in the prompt were written after reading 16 of these messages** in a labelling pilot. The
   results are also reported without them.
-- **The LLM may have seen the dataset**, which is public.
+- **The LLM may have seen some of the messages** on the web. It is unlikely to have learned their
+  labels: its training data ends in January 2025, and the labelled dataset appeared on GitHub in
+  August 2026.
 - **Related messages can be in different folds**, for example two texts of the same scam campaign. This
   helps the SVM and the `retrieved` prompt.
 - **The scam type and the reason are not scored**: v0 has no scam types.
-- **Latency was measured from one computer** with 16 questions at a time.
+- **The latency is that of a free service**, asked from one computer. A paid host or your own hardware
+  will differ.
 
 ## Run it yourself
 
@@ -88,20 +102,20 @@ Build the public data as in the [README](../README.md#try-it), then:
 
 ```bash
 python -m src.perturb.make_testsets
-python -m src.llm.run --dry-run         # number of questions and estimated cost; asks nothing
+python -m src.llm.run --dry-run     # number of questions and hours; asks nothing
 ```
 
-To ask the LLM, install the provider's package (`pip install "anthropic>=2.25"`), put an API key in the
-environment variable `LLM_API_KEY`, and set a limit in USD:
+To ask the LLM, create a free key in [Google AI Studio](https://aistudio.google.com/api-keys) and put it
+in the environment variable `LLM_API_KEY`. Then:
 
 ```bash
-python -m src.llm.run --pay-up-to 5
+python -m src.llm.run --ask
 ```
 
-The run stops before it can pass the limit. Answers that are already stored are never paid for again,
-and without `--pay-up-to` nothing is asked at all. The variable does not have the provider's usual name,
-so that other programs on the computer do not use the key by accident.
+The run keeps to the limits of the free API, so it takes most of a day. Every answer is stored at once:
+stop whenever you like, and the same command goes on where it stopped. Google may read what its free API
+receives and use it to improve its products, so send it nothing private. Without `--ask` nothing is sent.
 
-Models, prices, prompts and bands are in [configs/llm.yaml](../configs/llm.yaml). To use another
-provider, or an open model on your own computer, add one function to `PROVIDERS` in
-[src/llm/client.py](../src/llm/client.py).
+The models, prompts and bands are in [configs/llm.yaml](../configs/llm.yaml). Another host, or a model on
+your own computer with [Ollama](https://ollama.com), needs only another `url` and `id` there, as long as
+it understands the OpenAI format.

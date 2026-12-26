@@ -50,7 +50,7 @@ SYSTEM = """\
 You check Vietnamese text messages for a scam filter. Decide for one message whether it is a scam \
 by the labelling rules below.
 
-Answer with three fields:
+Answer with one JSON object and nothing else. It has three fields, in this order:
 - reason: one short sentence in Vietnamese for the person who received the message, naming the cue \
 that decided it.
 - scam_type: the type from section 2 if the message is a scam, otherwise "none".

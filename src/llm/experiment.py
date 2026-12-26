@@ -39,7 +39,7 @@ def public_records(cfg: dict) -> dict[str, dict]:
         raise SystemExit(f"{file} not found: build v0 first (docs/LLM.md)")
     records = {r["id"]: r for r in read_jsonl(file) if r["source"] == "PUB"}
     if any(r["version"] != cfg["version"] for r in records.values()):
-        raise SystemExit(f"{file} does not hold the {cfg['version']} labels: build v0. Claude "
+        raise SystemExit(f"{file} does not hold the {cfg['version']} labels: build v0. An LLM "
                          "decided most of the labels that v1 changed, so v1 cannot judge an LLM")
     return records
 
@@ -111,11 +111,10 @@ class Experiment:
         band = self.in_band(fold, part, setup["band"]) if setup["band"] else []
         return {i: self.question(setup, fold, i, part, again) for i in band}
 
-    def questions_alone(self, setup: dict, fold: str, part: str) -> dict[str, Question]:
-        """{id: question} when the LLM reads everything: all test messages or, for a rewritten test
-        set, all scams."""
-        return {i: self.question(setup, fold, i, part) for i in self.scores(fold, part)
-                if part == "clean" or self.records[i]["y"]}
+    def questions_alone(self, fold: str) -> dict[str, Question]:
+        """{id: question} when the LLM reads every test message."""
+        return {i: self.question(self.alone[fold], fold, i, "clean")
+                for i in self.scores(fold, "clean")}
 
     def flagged(self, setup: dict, fold: str, part: str, again: int = 0) -> np.ndarray:
         """Flags of the SVM plus the second stage, in the order of `scores`."""
@@ -124,9 +123,9 @@ class Experiment:
         theta = self.svm[fold]["theta"]
         return np.array([v["p"] >= theta or i in scam for i, v in self.scores(fold, part).items()])
 
-    def flagged_alone(self, setup: dict, fold: str, part: str) -> dict[str, bool]:
-        return {i: bool(self.answers.says_scam(q))
-                for i, q in self.questions_alone(setup, fold, part).items()}
+    def flagged_alone(self, fold: str) -> np.ndarray:
+        return np.array([bool(self.answers.says_scam(q))
+                         for q in self.questions_alone(fold).values()])
 
     # -------------------------------------------------------------- choice ---
 
@@ -141,50 +140,44 @@ class Experiment:
             group = self.groups(k, "dev")
             self.trials[k] = [{**s, **rates(group, self.flagged(s, k, "dev"))}
                               for s in [NO_LLM, *self.setups(self.cfg["bands"])]]
-            self.best[k] = self.best_of(k)
-            self.alone[k] = max((t for t in self.trials[k]
-                                 if t["model"] and self.models[t["model"]]["alone"]),
-                                key=lambda t: t["macro_f1"])
+            self.best[k] = max(self.trials[k], key=lambda t: t["macro_f1"])
+            self.alone[k] = max(self.trials[k][1:], key=lambda t: t["macro_f1"])
 
-    def best_of(self, fold: str, model: str | None = None, prompt: str | None = None) -> dict:
-        """The best setup of all or, with a model and prompt, the best band for these two."""
-        return max((t for t in self.trials[fold]
-                    if model is None or t is self.trials[fold][0]
-                    or (t["model"], t["prompt"]) == (model, prompt)), key=lambda t: t["macro_f1"])
-
-    def assume_dearest(self) -> None:
-        """Before there are validation answers: the setups that cost most, so that the estimate for
-        the later stages is not too low."""
-        def dear(setup):
-            return (self.models[setup["model"]]["usd_per_mtok"]["output"],
-                    setup["prompt"] == "retrieved")
-
+    def every_setup(self, fold: str) -> list[dict]:
+        """Every model and prompt, each with its best band on the validation messages (0: better
+        without this LLM). Before the choice: with the widest band."""
         widest = self.setups([max(self.cfg["bands"])])
-        best = max(widest, key=dear)
-        alone = max((s for s in widest if self.models[s["model"]]["alone"]), key=dear)
-        self.best, self.alone = dict.fromkeys(self.folds, best), dict.fromkeys(self.folds, alone)
+        if not self.trials:
+            return widest
+        (no_llm, *trials), out = self.trials[fold], []
+        for model, prompt in ((s["model"], s["prompt"]) for s in widest):
+            own = [t for t in trials if (t["model"], t["prompt"]) == (model, prompt)]
+            out.append(max([no_llm | {"model": model, "prompt": prompt}, *own],
+                           key=lambda t: t["macro_f1"]))
+        return out
 
     # -------------------------------------------------------------- stages ---
 
     def stages(self) -> Iterator[tuple[str, list[Question]]]:
-        """Every question of the comparison, in four steps. What the last two ask depends on what
-        the folds choose, so ask one step before taking the next from this iterator."""
+        """Every question of the comparison, in five steps. All but the first depend on what the
+        folds choose, so ask one step before taking the next from this iterator."""
         widest = self.setups([max(self.cfg["bands"])])
         validation = [q for k in self.folds for s in widest
                       for q in self.questions(s, k, "dev").values()]
         yield "validation messages near the threshold", validation
-        if self.answers.missing(validation):
-            self.assume_dearest()
-        else:
+        if not self.answers.missing(validation):
             self.choose()
-        yield "test messages", [
-            q for k in self.folds for s in widest
-            for q in (self.questions_alone if self.models[s["model"]]["alone"] else self.questions)(
-                s, k, "clean").values()]
+        else:  # to count the rest: the setup with the longest prompt, which the file lists last
+            guess = dict.fromkeys(self.folds, widest[-1])
+            self.best, self.alone = guess, guess
+        yield "test messages near the threshold", [
+            q for k in self.folds for s in self.every_setup(k)
+            for q in self.questions(s, k, "clean").values()]
+        yield "every test message, for the LLM alone", [
+            q for k in self.folds for q in self.questions_alone(k).values()]
         yield "rewritten test messages and attacks", [
             q for k in self.folds for part in self.variants if part != "clean"
-            for q in [*self.questions(self.best[k], k, part).values(),
-                      *self.questions_alone(self.alone[k], k, part).values()]]
-        yield "same test questions, asked again", [
+            for q in self.questions(self.best[k], k, part).values()]
+        yield "test messages near the threshold, again", [
             q for again in range(1, self.cfg["repeats"]) for k in self.folds
             for q in self.questions(self.best[k], k, "clean", again).values()]

@@ -1,10 +1,10 @@
 """Does an LLM catch the scams that the SVM misses? One command makes the whole comparison.
 
 Owner: Cường
-Usage: python -m src.llm.run                   # from the stored answers; never asks anything
-       python -m src.llm.run --dry-run         # only the number of questions and their cost
-       python -m src.llm.run --pay-up-to 5     # ask what is missing, spending at most 5 USD
-       python -m src.llm.run --dry-run --set models.large=null     # leave one model out
+Usage: python -m src.llm.run              # from the stored answers; never asks anything
+       python -m src.llm.run --dry-run    # only the number of questions, the hours and the cost
+       python -m src.llm.run --ask        # ask what is missing; stop and go on whenever you like
+       python -m src.llm.run --dry-run --set models.thorough=null     # leave one model out
 
 In:  data/processed/messages.jsonl (v0), data/splits/, data/testsets/, configs/llm.yaml
 Out: results/metrics/v0/llm_second_stage.json, three lines per fold in results/runs.csv and, not
@@ -30,7 +30,7 @@ from src.common.io import read_json, write_json, write_jsonl
 from src.eval.metrics import mean_std
 from src.train import _git_hash, _who, append_run, load_config
 
-from .client import KEY, TOKENS, OverBudget, Question, usd
+from .client import KEY, TOKENS, Busy, Question, UsedUp, usd
 from .evaluate import (
     GENUINE,
     SCAM_NO_LINK,
@@ -51,28 +51,31 @@ SHARES = (0, .025, .05, .075, .1, .15, .2, .25, .3, .4, .5, 1)  # for `more_to_t
 
 # ================================================================= the plan ===
 
-def plan(exp: Experiment, pay_up_to: float | None, workers: int) -> list[Question] | None:
-    """Print what every step asks and costs and, with a limit, ask it. Returns all questions once
-    every one of them has an answer."""
-    print(f"{'step':<42}{'questions':>10}{'stored':>8}{'to ask':>8}{'about USD':>11}")
-    everything, open_, cost = [], 0, 0.0  # the questions, how many are open, what they cost
+def plan(exp: Experiment, ask: bool, workers: int) -> list[Question] | None:
+    """Print what every step asks and, if wanted, ask it. Returns all questions once every one of
+    them has an answer."""
+    print(f"{'step':<42}{'questions':>10}{'stored':>8}{'to ask':>8}{'hours':>7}")
+    everything, open_ = [], []
     for name, questions in exp.stages():
         everything += questions
-        missing = exp.answers.missing(questions)
-        about, n = exp.answers.estimate(missing), len({exp.answers.key(q) for q in questions})
-        print(f"{name:<42}{n:>10,}{n - len(missing):>8,}{len(missing):>8,}{about:>11.2f}",
+        missing, n = exp.answers.missing(questions), len({exp.answers.key(q) for q in questions})
+        hours, _ = exp.answers.estimate(missing)
+        print(f"{name:<42}{n:>10,}{n - len(missing):>8,}{len(missing):>8,}{hours:>7.1f}",
               flush=True)
-        if missing and pay_up_to is not None:
-            exp.answers.ask(missing, pay_up_to, workers)
+        if ask:
+            exp.answers.ask(missing, workers)
         else:
-            open_, cost = open_ + len(missing), cost + about
-    print(f"{'still to ask':<60}{open_:>8,}{cost:>11.2f}")
-    if open_ and not exp.trials:
-        print("The last two steps depend on what the validation answers will choose. Until then "
-              "they are counted with the most expensive model.")
-    if pay_up_to is not None:
-        print(f"spent in this run: {exp.answers.spent:.3f} USD")
-    return None if open_ else everything
+            open_ += missing
+    open_ = exp.answers.missing(open_)  # a question can belong to two steps
+    if not open_:
+        return everything
+    hours, cost = exp.answers.estimate(open_)
+    print(f"Still to ask: {len(open_):,} questions, at least {hours:.1f} hours within the limits "
+          f"of the free API. Cost: 0 USD there, about {cost:.2f} USD at a paid host.")
+    if not exp.trials:
+        print("All steps but the first depend on what the validation answers will choose. Until "
+              "then they are counted with the model and prompt that take longest.")
+    return None
 
 
 # =============================================================== the report ===
@@ -84,22 +87,15 @@ def test_rows(exp: Experiment, fold: str) -> dict[str, tuple]:
     def second_stage(setup):
         return exp.flagged(setup, fold, "clean"), exp.questions(setup, fold, "clean").values()
 
-    def alone(setup):
-        return (np.array([*exp.flagged_alone(setup, fold, "clean").values()]),
-                exp.questions_alone(setup, fold, "clean").values())
-
     def matched(flags):
         return p >= matched_threshold(group, p, int(flags[group == GENUINE].sum())), ()
 
-    both, llm = second_stage(exp.best[fold]), alone(exp.alone[fold])
+    both = second_stage(exp.best[fold])
+    alone = exp.flagged_alone(fold), exp.questions_alone(fold).values()
     out = {"svm": (p >= theta, ()), "svm_matched_to_svm_llm": matched(both[0]), "svm_llm": both,
-           "llm_alone": llm, "svm_matched_to_llm_alone": matched(llm[0])}
-    for s in exp.setups([0]):
-        model, prompt = s["model"], s["prompt"]
-        out[f"svm_llm/{model}/{prompt}"] = second_stage(exp.best_of(fold, model, prompt))
-        if exp.models[model]["alone"]:
-            out[f"llm_alone/{model}/{prompt}"] = alone(s)
-    return out
+           "llm_alone": alone, "svm_matched_to_llm_alone": matched(alone[0])}
+    return out | {f"svm_llm/{s['model']}/{s['prompt']}": second_stage(s)
+                  for s in exp.every_setup(fold)}
 
 
 def fold_row(exp: Experiment, group, flags, questions) -> dict[str, float]:
@@ -109,7 +105,6 @@ def fold_row(exp: Experiment, group, flags, questions) -> dict[str, float]:
     per_1000 = 1000 / len(group)
     return {**rates(group, flags), "sent": len(asked) / len(group),
             "usd_per_1000": per_1000 * sum(usd(m, a["tokens"]) for m, a in asked),
-            "usd_per_1000_no_cache": per_1000 * sum(usd(m, a["tokens"], False) for m, a in asked),
             "seconds_median": float(np.median(seconds)),
             "seconds_p95": float(np.percentile(seconds, 95))}
 
@@ -130,9 +125,7 @@ def missed_scams(exp: Experiment) -> dict[str, dict]:
 def more_to_the_llm(exp: Experiment, group) -> list[dict]:
     """What if a larger share of the messages went to the LLM (the one that has read them all)?
     Drawn after the fact on the test messages, so no setting may be taken from it."""
-    folds = [(exp.p(k, "clean"), exp.svm[k]["theta"],
-              np.array([*exp.flagged_alone(exp.alone[k], k, "clean").values()]))
-             for k in exp.folds]
+    folds = [(exp.p(k, "clean"), exp.svm[k]["theta"], exp.flagged_alone(k)) for k in exp.folds]
     out = []
     for share in SHARES:
         bands = [(p >= band_edge(p, theta, share)) & (p < theta) for p, theta, _ in folds]
@@ -144,20 +137,26 @@ def more_to_the_llm(exp: Experiment, group) -> list[dict]:
 
 
 def rewritten(exp: Experiment) -> dict[str, dict]:
-    """Recall under every rewriting and attack, and false alarms where genuine messages exist."""
+    """The second stage on every rewriting and attack. `scams_read`: the scams that reach the LLM in
+    this form, how many of them it calls a scam, and how many it does as they were written."""
     out = {}
     for part in exp.variants:
-        rows: dict[str, list[dict]] = {"svm": [], "svm_llm": [], "llm_alone": []}
-        for k in exp.folds:
+        rows: dict[str, list[dict]] = {"svm": [], "svm_llm": []}
+        read = called = called_as_written = 0
+        for k, setup in exp.best.items():
             group = exp.groups(k, part)
             rows["svm"].append(rates(group, exp.p(k, part) >= exp.svm[k]["theta"]))
-            rows["svm_llm"].append(rates(group, exp.flagged(exp.best[k], k, part)))
-            alone = exp.flagged_alone(exp.alone[k], k, part)  # genuine ones only if clean
-            rows["llm_alone"].append({"recall": float(np.mean(
-                [flag for i, flag in alone.items() if exp.records[i]["y"]]))})
+            rows["svm_llm"].append(rates(group, exp.flagged(setup, k, part)))
+            for i, q in exp.questions(setup, k, part).items():
+                if exp.records[i]["y"]:
+                    read += 1
+                    called += bool(exp.answers.says_scam(q))
+                    called_as_written += bool(exp.answers.says_scam(
+                        exp.question(setup, k, i, "clean")))
         keys = ("recall", "false_alarms") if (group == GENUINE).any() else ("recall",)
-        out[part] = {name: {key: mean_std([r[key] for r in rs]) for key in keys if key in rs[0]}
-                     for name, rs in rows.items()}
+        out[part] = {name: {key: mean_std([r[key] for r in rs]) for key in keys}
+                     for name, rs in rows.items()} | {"scams_read": {
+                         "all": read, "called_scam": called, "as_written": called_as_written}}
     return out
 
 
@@ -189,7 +188,7 @@ def answers_used(exp: Experiment, questions: list[Question]) -> dict:
     for name, spec in exp.models.items():
         own = [a for model, a in lines if model == name]
         tokens = {t: sum(a["tokens"][t] for a in own) for t in TOKENS}
-        out[name] = {"id": spec["id"], "effort": spec["effort"], "answers": len(own),
+        out[name] = {"id": spec["id"], "request": spec["request"], "answers": len(own),
                      "tokens": tokens, "usd": usd(spec, tokens),
                      "unusable": dict(Counter(a["stop"] for a in own if a["answer"] is None))}
     return out
@@ -227,8 +226,7 @@ def trace(exp: Experiment) -> list[dict]:
     """One line per test message: how the flags of the main rows came about."""
     out = []
     for k in exp.folds:
-        sent = exp.questions(exp.best[k], k, "clean")
-        alone = exp.questions_alone(exp.alone[k], k, "clean")
+        sent, alone = exp.questions(exp.best[k], k, "clean"), exp.questions_alone(k)
         flags, theta = exp.flagged(exp.best[k], k, "clean"), exp.svm[k]["theta"]
         for (i, v), flag in zip(exp.scores(k, "clean").items(), flags, strict=True):
             out.append({"id": i, "fold": k, "y": exp.records[i]["y"], "p": v["p"], "theta": theta,
@@ -278,8 +276,8 @@ def markdown(r: dict) -> str:
     def test_row(name):
         m = r["test"][name]["mean"]
         return [label(name), *(pm(m[k]) for k in RATES), pm(m["sent"]),
-                pm(m["usd_per_1000"], 3, 1), pm(m["usd_per_1000_no_cache"], 3, 1),
-                pm(m["seconds_median"], 1, 1), pm(m["seconds_p95"], 1, 1)]
+                pm(m["usd_per_1000"], 3, 1), pm(m["seconds_median"], 1, 1),
+                pm(m["seconds_p95"], 1, 1)]
 
     def chosen(name, f):
         s = {"svm_llm": f["second_stage"], "llm_alone": f["llm_alone"]}.get(name)
@@ -288,8 +286,14 @@ def markdown(r: dict) -> str:
         band = f", band {100 * s['band']:g}%" if name == "svm_llm" else ""
         return f"{s['model']}, {s['prompt']}{band}"
 
-    head = ["", *RATES.values(), "Read by the LLM", "USD per 1,000 messages", "without cache",
-            "Seconds, median", "p95"]
+    def row_rewritten(part, s):
+        n = s["scams_read"]
+        return [f"`{part}`", *(pm(s[name]["recall"]) for name in ("svm", "svm_llm")),
+                *(pm(s[name].get("false_alarms", {"n": 0})) for name in ("svm", "svm_llm")),
+                str(n["all"]), str(n["as_written"]), str(n["called_scam"])]
+
+    head = ["", *RATES.values(), "Read by the LLM", "USD per 1,000 messages", "Seconds, median",
+            "p95"]
     main = [n for n in r["test"] if "/" not in n]
     trials: dict[tuple, list[dict]] = {}
     for f in r["folds"].values():
@@ -318,11 +322,9 @@ def markdown(r: dict) -> str:
                   r["missed_scams"]["dev"], r["missed_scams"]["clean"]))]
                for band in r["missed_scams"]["dev"] if band != "all"]),
         table("Rewritten messages and attacks",
-              ["Test messages", "Scams caught: SVM", "SVM + LLM", "LLM alone",
-               "False alarms: SVM", "SVM + LLM"],
-              [[f"`{part}`", *(pm(s[n]["recall"]) for n in ("svm", "svm_llm", "llm_alone")),
-                *(pm(s[n].get("false_alarms", {"n": 0})) for n in ("svm", "svm_llm"))]
-               for part, s in r["rewritten"].items()]),
+              ["Test messages", "Scams caught: SVM", "SVM + LLM", "False alarms: SVM", "SVM + LLM",
+               "Scams read by the LLM", "called a scam as written", "called a scam in this form"],
+              [row_rewritten(part, s) for part, s in r["rewritten"].items()]),
         table("If more messages went to the LLM (after the fact)",
               ["Read by the LLM", *RATES.values()],
               [[pct(c[k]) for k in ["sent", *RATES]] for c in r["more_to_the_llm"]]),
@@ -351,8 +353,8 @@ def log_runs(exp: Experiment, r: dict, config: str, runs_csv: Path) -> None:
     def llm(setup):
         if not setup["model"]:
             return " llm=none"
-        m = exp.models[setup["model"]]
-        return f" llm={m['id']} effort={m['effort']} prompt={version(setup['prompt'])}"
+        llm_id = exp.models[setup["model"]]["id"]
+        return f" llm={llm_id} setup={setup['model']} prompt={version(setup['prompt'])}"
 
     every = {"date": dt.date.today().isoformat(), "who": _who(), "git_hash": _git_hash(),
              "config": config, "split": exp.cfg["split"], "seed": 42}
@@ -371,16 +373,17 @@ def log_runs(exp: Experiment, r: dict, config: str, runs_csv: Path) -> None:
 
 
 def run(config: str = CONFIG, overrides: list[str] | dict | None = None, dry_run: bool = False,
-        pay_up_to: float | None = None, workers: int = 16, cache: Path = CACHE,
-        metrics: Path = METRICS, runs_csv: Path = paths.RUNS_CSV) -> dict | None:
+        ask: bool = False, workers: int = 8, cache: Path = CACHE, metrics: Path = METRICS,
+        runs_csv: Path = paths.RUNS_CSV) -> dict | None:
     exp = Experiment(load_config(config, overrides), cache)
     try:
-        questions = plan(exp, None if dry_run else pay_up_to, workers)
-    except OverBudget as stop:
-        raise SystemExit(f"{stop}. The answers so far are stored.") from None
+        questions = plan(exp, ask and not dry_run, workers)
+    except (Busy, UsedUp) as e:
+        raise SystemExit(f"{e}\nThe API does not answer now. The answers so far are stored: run "
+                         "the same command again later to go on.") from None
     if questions is None:
-        print("Nothing was asked. To get the missing answers, put the provider's API key in the "
-              f"environment variable {KEY} and add --pay-up-to with a limit in USD.")
+        print(f"Nothing was asked. To get the missing answers, put an API key in the environment "
+              f"variable {KEY} and add --ask.")
     if questions is None or dry_run:
         return None
     result = rounded(report(exp, questions))
@@ -403,11 +406,11 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--config", default=CONFIG)
     ap.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE")
-    ap.add_argument("--dry-run", action="store_true", help="only count the questions and the cost")
-    ap.add_argument("--pay-up-to", type=float, metavar="USD", help="ask what is missing")
-    ap.add_argument("--workers", type=int, default=16, help="questions asked at the same time")
+    ap.add_argument("--dry-run", action="store_true", help="only count the questions")
+    ap.add_argument("--ask", action="store_true", help="ask what is missing")
+    ap.add_argument("--workers", type=int, default=8, help="questions per model at the same time")
     a = ap.parse_args(argv)
-    run(a.config, a.overrides, a.dry_run, a.pay_up_to, a.workers)
+    run(a.config, a.overrides, a.dry_run, a.ask, a.workers)
 
 
 if __name__ == "__main__":
