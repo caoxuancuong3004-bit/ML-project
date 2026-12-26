@@ -19,5 +19,8 @@ py_vncorenlp>=0.1.4      # word segmentation, needs Java (M02)
 torch>=2.2
 transformers==5.27.0
 
+# LLM second stage (Cường): only to ask new questions, see docs/LLM.md
+anthropic>=2.25
+
 # Eval / reporting (Kiên)
 matplotlib>=3.8

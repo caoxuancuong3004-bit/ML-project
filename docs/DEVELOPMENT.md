@@ -27,6 +27,7 @@ src/data/         merge, mask_pii, dedup, make_splits, stats           — Phúc
 src/perturb/      diacritics, obfuscate, homoglyph, make_testsets      — Kiên
 src/features/     url_features, segment                               — Cường
 src/models/       mvphobert, char_cnn  + src/train.py                  — Cường
+src/llm/          an LLM reads what the SVM is unsure about: LLM.md     — Cường
 src/baselines/    rules, tfidf                                         — Kiên
 src/eval/         metrics, threshold, bootstrap, evaluate, to_latex    — Kiên
 notebooks/        thin Colab wrappers (no logic)
@@ -50,7 +51,8 @@ Labels: `legitimate, promo, scam` (y = 1 only for scam). Scam types:
 `bank, delivery, telecom_gov, loan, gambling, job, prize, other`.
 
 **Every reported number** comes from `python -m src.eval.evaluate --model <name>` →
-`results/metrics/<name>.json` → `src/eval/to_latex.py` → `results/tables/*.tex`.
+`results/metrics/<name>.json` → `src/eval/to_latex.py` → `results/tables/*.tex`. The LLM numbers come
+from `python -m src.llm.run` → `results/metrics/v0/llm_second_stage.json` ([LLM.md](LLM.md)).
 
 ## Milestone 1 file map (deadline 10/12)
 

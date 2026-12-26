@@ -1,0 +1,32 @@
+# LLM second stage: an LLM reads the messages the SVM is unsure about. Owner: Cường
+# Run: python -m src.llm.run   (docs/LLM.md)
+split: cv5
+version: v0                 # released labels; no Claude model may be scored on v1 (docs/LLM.md)
+max_fpr: 0.01               # the SVM's threshold: at most 1% false alarms on validation messages
+
+# Second stage. Band, prompt and model are chosen in every fold on its validation messages.
+bands: [0.025, 0.05, 0.075, 0.1]   # share of validation messages just below the threshold;
+                                   # 10% at most: the rest never leaves the computer
+neighbours: 8               # examples in the `retrieved` prompt
+models:                     # USD per million tokens, checked 2026-12-26
+  small:
+    provider: anthropic
+    id: claude-haiku-5-5
+    effort: low
+    max_tokens: 2000
+    prompts: [zero, fixed, retrieved]
+    alone: true             # also reads every test message: the "LLM alone" rows
+    usd_per_mtok: {input: 0.10, cache_write: 0.125, cache_read: 0.01, output: 0.50}
+  large:
+    provider: anthropic
+    id: claude-sonnet-5-6
+    effort: low
+    max_tokens: 2000
+    prompts: [zero, fixed]  # `retrieved` differs in every fold: five times as many questions
+    alone: false
+    usd_per_mtok: {input: 2.0, cache_write: 2.5, cache_read: 0.10, output: 10.0}
+
+# Tests of the chosen second stage
+testsets: [nodiac, obf, homoglyph, homoglyph_mapped]   # src.perturb.make_testsets
+repeats: 3                  # ask the same test questions this many times in all
+bootstrap: 10000
