@@ -53,6 +53,10 @@ test messages are counted once, at the end.
 | Prompt | `zero`: rules only · `fixed`: rules and nine made-up examples · `retrieved`: rules and the eight most similar training messages with their labels |
 | Model | `fast`: Gemma 4 26B A4B, answers at once · `thorough`: Gemma 4 31B, thinks before it answers |
 
+`thorough` was not tried with the `retrieved` prompt: the free API answers this model so rarely that it
+would have taken another day. We left it out to save time, not because of its results. Only 8 answers
+with this prompt existed at that point, all from `fast` and all about genuine messages.
+
 **What is compared.**
 
 - *SVM*: the detector as it is.

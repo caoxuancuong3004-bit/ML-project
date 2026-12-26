@@ -27,7 +27,7 @@ models:
     request: {reasoning_effort: high, response_format: null, max_tokens: 8000}   # a fixed format
     per_minute: {requests: 30, input_tokens: 16000}   # would leave no room for thinking; sampling
     usd_per_mtok: {input: 0.14, output: 0.40}         # as Google advises for this mode (default)
-    prompts: [zero, fixed, retrieved]
+    prompts: [zero, fixed]        # `retrieved` would take this model another day on the free API
 
 alone: fast                 # reads every message, with the rules only; the other model would take
                             # days on the free API

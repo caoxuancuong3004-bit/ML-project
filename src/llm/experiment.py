@@ -25,7 +25,7 @@ from src.train import _data_paths, load_split, load_testset
 from .attacks import ATTACKS, attack
 from .client import Answers, Question
 from .evaluate import GENUINE, SCAM_LINK, SCAM_NO_LINK, band_edge, rates
-from .prompts import check_examples, system, user, version
+from .prompts import PROMPTS, check_examples, system, user, version
 from .svm import stage_one
 
 NO_LLM = {"band": 0, "model": None, "prompt": None}
@@ -158,8 +158,10 @@ class Experiment:
         yield "validation messages near the threshold", validation
         if not self.answers.missing(validation):
             self.choose()
-        else:  # only to count the rest: the setup with the longest prompt, which comes last
-            self.best = dict.fromkeys(self.folds, self.setups([max(self.cfg["bands"])])[-1])
+        else:  # only to count the rest: a setup with the longest prompt
+            longest = max(self.setups([max(self.cfg["bands"])]),
+                          key=lambda s: PROMPTS.index(s["prompt"]))
+            self.best = dict.fromkeys(self.folds, longest)
         yield "test messages near the threshold", [
             q for k in self.folds for q in self.questions(self.best[k], k, "clean").values()]
         rewritten = [(k, i, part) for k in self.folds for part in self.variants if part != "clean"
