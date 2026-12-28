@@ -122,7 +122,8 @@ python -m src.llm.run --ask
 ```
 
 This takes a few hours. Every answer is stored at once, so after an interruption the same command goes
-on where it stopped. Without `--ask` nothing is sent.
+on where it stopped. Without `--ask` nothing is sent. The notebook first runs the comparison without
+`thorough` (`--set models.thorough=null`), which needs most of the time, and then all of it.
 
 The models, prompts and bands are in [configs/llm.yaml](../configs/llm.yaml). Another server or a paid
 host needs only another `url`, `id` and `request` there, as long as it understands the OpenAI format. If
