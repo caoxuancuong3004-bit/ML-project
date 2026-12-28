@@ -144,8 +144,8 @@ def test_attacks_are_measured(world):
 def test_best_setup_wins_on_validation(world):
     for k, tried in world.exp.trials.items():
         assert world.exp.best[k]["macro_f1"] == max(t["macro_f1"] for t in tried)
-    # no LLM, or one of five pairs of model and prompt in one of two bands
-    assert {len(t) for t in world.exp.trials.values()} == {1 + 5 * 2}
+    pairs = sum(len(m["prompts"]) for m in world.exp.models.values())
+    assert {len(t) for t in world.exp.trials.values()} == {1 + 2 * pairs}  # no LLM, or two bands
 
 
 def test_files_can_be_traced_and_committed(world):
