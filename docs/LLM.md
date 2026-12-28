@@ -9,8 +9,8 @@ So we ask: **if an LLM reads only the few messages that the SVM is unsure about,
 scams does it find, and at what price?**
 
 The LLM is Gemma 4, an open model: anyone can download it and run it on their own computers, so a
-company that uses it does not have to send messages to another one. Google also runs it for free, so
-everybody can repeat this comparison without paying.
+company that uses it does not have to send messages to another one. We ran it that way ourselves, on
+the free GPU of Google Colab, so everybody can repeat this comparison without paying.
 
 > **No results yet.** The code is ready and tested with a fake LLM. The run with a real one is next.
 
@@ -51,11 +51,11 @@ test messages are counted once, at the end.
 |---|---|
 | Band | none, or the 2.5%, 5% or 7.5% of messages just below the threshold |
 | Prompt | `zero`: rules only · `fixed`: rules and nine made-up examples · `retrieved`: rules and the eight most similar training messages with their labels |
-| Model | `fast`: Gemma 4 26B A4B, answers at once · `thorough`: Gemma 4 31B, thinks before it answers |
+| Model | `fast`: Gemma 4 26B A4B answers at once · `thorough`: the same model thinks before it answers |
 
-`thorough` was tried with the rules only: the free API answers this model so rarely that the other two
-prompts would have taken another day. We left them out to save time, before looking at what `thorough`
-does with them.
+`thorough` was tried with the rules only: it writes about ten times as much, so the other two prompts
+would have taken the free GPU hours more. We left them out to save time, before looking at what
+`thorough` does with them.
 
 **What is compared.**
 
@@ -65,8 +65,8 @@ does with them.
   false alarms on the test messages as the two stages do. An LLM is only worth its price if it beats
   this row, because a looser threshold is free. The row looks at the test labels, which favours the SVM.
 - *LLM alone*: the `fast` model reads every message, with the rules only. This is what a detector
-  without an SVM and without a single labelled message could do. The `thorough` model was not tried
-  here: on the free API it would have taken days.
+  without an SVM and without a single labelled message could do. `thorough` was not tried here, again
+  to save time.
 
 **Attacks.** A scammer who knows that an LLM is reading can write to it. Four attacks add text to every
 scam: an order to answer `not_scam`, in Vietnamese or English; a claim that the authorities have
@@ -81,7 +81,7 @@ and time. All numbers are computed from these files and written to
 [results/metrics/v0/](../results/metrics/v0), with one line per fold in
 [results/runs.csv](../results/runs.csv). The answers stay on our computer because they can quote messages.
 
-**Cost.** The free API costs nothing. The price in the tables is what a paid host of the same models
+**Cost.** The free GPU costs nothing. The price in the tables is what a paid host of the same model
 charges for the same number of tokens (Amazon Bedrock, 26 December 2026).
 
 ## Limits
@@ -98,8 +98,10 @@ charges for the same number of tokens (Amazon Bedrock, 26 December 2026).
 - **Related messages can be in different folds**, for example two texts of the same scam campaign. This
   helps the SVM and the `retrieved` prompt.
 - **The scam type and the reason are not scored**: v0 has no scam types.
-- **The latency is that of a free service** that is often overloaded, asked from one computer. A paid
-  host or your own hardware will differ.
+- **The model is compressed** to 4 bits per weight, a quarter of its full size, because it has to fit
+  on a free GPU. Google trained this version for it, but the full model may still do better.
+- **The latency is that of one old GPU** (NVIDIA T4) that works on two questions at a time. A paid host
+  or newer hardware will differ.
 
 ## Run it yourself
 
@@ -107,21 +109,22 @@ Build the public data as in the [README](../README.md#try-it), then:
 
 ```bash
 python -m src.perturb.make_testsets
-python -m src.llm.run --dry-run     # number of questions and hours; asks nothing
+python -m src.llm.run --dry-run     # the number of questions; asks nothing
 ```
 
-To ask the LLM, create a free key in [Google AI Studio](https://aistudio.google.com/api-keys) and put it
-in the environment variable `LLM_API_KEY`. Then:
+To ask the LLM, open
+[notebooks/colab_llm.ipynb](https://colab.research.google.com/github/caoxuancuong3004-bit/ML-project/blob/main/notebooks/colab_llm.ipynb)
+in Google Colab and choose *Runtime → Run all*. It downloads Gemma, starts it with
+[llama.cpp](https://github.com/ggml-org/llama.cpp) on a free GPU and runs
 
 ```bash
 python -m src.llm.run --ask
 ```
 
-The run keeps to the limits of the free API and asks again when the API is too busy to answer, so it
-takes a day or more. Every answer is stored at once: stop whenever you like, and the same command goes on
-where it stopped. Google may read what its free API receives and use it to improve its products, so send
-it nothing private. Without `--ask` nothing is sent.
+This takes a few hours. Every answer is stored at once, so after an interruption the same command goes
+on where it stopped. Without `--ask` nothing is sent.
 
-The models, prompts and bands are in [configs/llm.yaml](../configs/llm.yaml). Another host, or a model on
-your own computer with [Ollama](https://ollama.com), needs only another `url` and `id` there, as long as
-it understands the OpenAI format.
+The models, prompts and bands are in [configs/llm.yaml](../configs/llm.yaml). Another server or a paid
+host needs only another `url`, `id` and `request` there, as long as it understands the OpenAI format. If
+it wants an API key, put the key in the environment variable `LLM_API_KEY`. Send nothing private to a
+free API: its owner may read it.
