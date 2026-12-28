@@ -315,6 +315,12 @@ def test_text_around_the_answer_is_fine(text):
     assert client.parse(reply(text=text))["verdict"] == "scam"
 
 
+@pytest.mark.parametrize("label", ["promo", "legitimate"])
+def test_a_label_of_the_rules_is_a_verdict_too(label):
+    text = json.dumps({"reason": "Tin quảng cáo.", "scam_type": "none", "verdict": label})
+    assert client.parse(reply(text=text))["verdict"] == "not_scam"
+
+
 def test_an_error_stops_the_run_and_keeps_the_answers(tmp_path, monkeypatch):
     def chat(model, system, user):
         if user == "message 3":

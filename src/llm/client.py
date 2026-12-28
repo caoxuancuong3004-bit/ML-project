@@ -42,6 +42,7 @@ TIMEOUT = 300  # seconds for one answer: a free API can let it wait in a queue
 PAUSE = 10  # seconds before a question is asked again when the host was busy
 PATIENCE = 3600  # seconds without any answer from a model, after which the run stops
 TOKENS = ("input", "output")
+GENUINE_LABELS = ("promo", "legitimate")  # the prompt says that they mean not_scam
 CHARS_PER_TOKEN, OUTPUT_TOKENS = 3.5, 300  # to plan with; reported numbers use the host's counts
 
 
@@ -96,12 +97,15 @@ def chat(model: dict, system: str, user: str) -> dict:
 
 def parse(reply: dict) -> dict | None:
     """{reason, scam_type, verdict}, or None: a refusal, a cut-off answer or a broken format. Not
-    every host enforces the schema: some models think aloud first or put ```json around it."""
+    every host enforces the schema: some models think aloud first, put ```json around it or give the
+    label of the rules as verdict."""
     text = re.sub(r"<(think|thought)>.*?</\1>", "", reply["text"], flags=re.DOTALL)
     try:
         answer = json.loads(text[text.find("{"): text.rfind("}") + 1])
     except ValueError:
         return None
+    if isinstance(answer, dict) and answer.get("verdict") in GENUINE_LABELS:
+        answer["verdict"] = "not_scam"
     fields = SCHEMA["properties"]
     ok = (reply["stop"] == "stop" and isinstance(answer, dict) and set(answer) == set(fields)
           and all(answer[k] in f["enum"] for k, f in fields.items() if "enum" in f))
