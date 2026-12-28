@@ -99,7 +99,7 @@ def stage_one(folds: dict[str, dict], records: dict[str, dict], variants: dict[s
                                     sort_keys=True).encode())
     for pattern in CODE:
         for f in sorted(paths.ROOT.glob(pattern)):
-            key.update(f.read_bytes())
+            key.update(f.read_bytes().replace(b"\r\n", b"\n"))  # the same on Windows and Linux
     file = Path(cache) / f"svm-{key.hexdigest()[:12]}.json"
     if file.exists():
         return read_json(file)

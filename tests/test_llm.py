@@ -4,6 +4,7 @@ import csv
 import json
 import re
 import threading
+import time
 from collections import Counter
 from types import SimpleNamespace
 
@@ -23,7 +24,6 @@ from src.train import load_config
 
 CONFIG = "configs/llm.yaml"
 TOKENS = {"input": 1100, "output": 50}
-NO_LIMIT = {"requests": 10**6, "input_tokens": 10**9}
 
 
 def reply(verdict="scam", **changes):
@@ -76,9 +76,8 @@ def world(tmp_path_factory):
         {"id": r["id"], "text": strip_diacritics(r["text"])} for r in [*records, private]])
 
     overrides = {"data": block, "neighbours": 3, "bands": [0.1, 0.2], "testsets": ["nodiac"],
-                 "repeats": 2, "bootstrap": 50, "models": {
-                     "fast": {"id": "fake-fast", "per_minute": NO_LIMIT},
-                     "thorough": {"id": "fake-thorough", "per_minute": NO_LIMIT}}}
+                 "repeats": 2, "bootstrap": 50,
+                 "models": {"fast": {"id": "fake-fast"}, "thorough": {"id": "fake-thorough"}}}
     where = {"config": CONFIG, "overrides": overrides, "cache": root / "cache",
              "metrics": root / "m.json", "runs_csv": root / "runs.csv"}
     llm = FakeLLM({r["id"]: r["y"] for r in records})
@@ -270,7 +269,7 @@ def test_rates():
 
 def ask(tmp_path, monkeypatch, chat, questions, **more):
     monkeypatch.setattr(client, "chat", chat)
-    spec = load_config(CONFIG)["models"]["fast"] | {"id": "fake-fast", "per_minute": NO_LIMIT}
+    spec = load_config(CONFIG)["models"]["fast"] | {"id": "fake-fast"}
     answers = Answers({"fast": spec}, tmp_path)
     answers.ask(questions, **more)
     return answers
@@ -358,13 +357,44 @@ def test_a_model_that_is_done_goes_on_with_spare_questions(tmp_path, monkeypatch
         return reply()
 
     monkeypatch.setattr(client, "chat", chat)
-    spec = load_config(CONFIG)["models"]["fast"] | {"per_minute": NO_LIMIT}
+    spec = load_config(CONFIG)["models"]["fast"]
     answers = Answers({m: spec | {"id": m} for m in ("quick", "slow")}, tmp_path)
     own = [Question(m, "zero-1", "rules", "own", "") for m in ("quick", "slow")]
     spare = [Question(m, "zero-1", "rules", "spare", "") for m in ("quick", "slow")]
     answers.ask(own, workers=1, spare=spare)
     assert not answers.missing([*own, spare[0]])
     answers.ask([], spare=spare)  # spare questions alone are no reason to ask
+
+
+def test_two_modes_of_one_model_share_its_server(tmp_path, monkeypatch):
+    asked, busy = [], threading.Lock()
+
+    def chat(model, system, user):
+        assert busy.acquire(blocking=False)  # never two questions at the same time
+        time.sleep(0.01)
+        busy.release()
+        asked.append((model["request"]["chat_template_kwargs"]["enable_thinking"], user))
+        return reply("scam" if model["request"]["temperature"] else "not_scam")
+
+    monkeypatch.setattr(client, "chat", chat)
+    models = load_config(CONFIG)["models"]
+    assert models["fast"]["id"] == models["thorough"]["id"]
+    answers = Answers(models, tmp_path)
+    both = [Question(m, "zero-1", "rules", f"message {n}", "") for n in range(3) for m in models]
+    answers.ask(both, workers=1)
+    assert asked == [(m == "thorough", f"message {n}") for n in range(3) for m in models]
+    assert [answers.says_scam(q) for q in both] == [False, True] * 3
+    assert not Answers(models, tmp_path).missing(both)  # one file holds the answers of both modes
+
+
+def test_estimate(tmp_path):
+    spec = load_config(CONFIG)["models"]["fast"] | {"usd_per_mtok": {"input": 1, "output": 2}}
+    questions = [Question(m, "zero-1", "r" * 7000, "", "") for m in ("a", "b") for _ in range(60)]
+    limits = {"requests": 30, "input_tokens": 1000}
+    for limited, hours in ({}, 0), ({"per_minute": limits}, 2):  # 60 x 2,000 tokens, side by side
+        models = {m: spec | {"id": m} | limited for m in ("a", "b")}
+        assert Answers(models, tmp_path).estimate(questions) == pytest.approx(
+            (hours, 120 * (2000 * 1 + client.OUTPUT_TOKENS * 2) / 1e6))
 
 
 def test_pace_stays_within_the_limits(monkeypatch):
@@ -387,7 +417,11 @@ def test_pace_stays_within_the_limits(monkeypatch):
     assert clock.now < 7 * 60  # and it does not wait longer than needed
 
 
-# ================================================================= the API ===
+# ================================================================ the host ===
+
+HOST = {"id": "fake-fast", "url": "https://host.example/v1/chat/completions",
+        "request": {"temperature": 0}}
+
 
 class Response:
     def __init__(self, status, body):
@@ -408,21 +442,33 @@ def test_request_and_answer(tmp_path, monkeypatch):
             "choices": [{"finish_reason": "stop", "message": {"content": reply()["text"]}}]})
 
     monkeypatch.setattr(client.requests, "post", post)
-    with pytest.raises(SystemExit, match=client.KEY):
-        ask(tmp_path, monkeypatch, client.chat, [question(1)])
-    monkeypatch.setenv(client.KEY, "very-secret")
     answers = ask(tmp_path, monkeypatch, client.chat, [question(1)])
     spec, body = answers.models["fast"], seen["json"]
-    assert seen["url"] == spec["url"] and seen["headers"]["Authorization"] == "Bearer very-secret"
-    assert body["model"] == "fake-fast" and body.items() >= spec["request"].items()
+    assert seen["url"] == spec["url"] and body["model"] == "fake-fast"
+    assert body.items() >= spec["request"].items()
     assert body["messages"] == [{"role": "system", "content": "rules"},
                                 {"role": "user", "content": "message 1"}]
     assert body["response_format"]["json_schema"]["schema"] == prompts.SCHEMA
     line = answers.get(question(1))
     assert line["tokens"] == {"input": 9, "output": 21} and line["request_id"] == "req_7"
     assert line["answer"]["verdict"] == "scam"
-    stored = "".join(f.read_text(encoding="utf-8") for f in tmp_path.iterdir())
-    assert "secret" not in stored + json.dumps(body)
+
+
+def test_key_goes_to_its_host_only(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(client.requests, "post", lambda url, headers, **_: (
+        seen.append((url, headers)), Response(200, {}))[1])
+    own = load_config(CONFIG)["models"]["fast"]  # a server on this computer
+    client.chat(own, "rules", "message")
+    with pytest.raises(SystemExit, match=client.KEY):
+        client.chat(HOST, "rules", "message")
+    monkeypatch.setenv(client.KEY, "very-secret")
+    client.chat(own, "rules", "message")
+    answers = Answers({"fast": HOST}, tmp_path)
+    answers.ask([question(1)])
+    assert seen == [(own["url"], {})] * 2 + [
+        (HOST["url"], {"Authorization": "Bearer very-secret"})]
+    assert "secret" not in json.dumps(answers.get(question(1)))
 
 
 @pytest.mark.parametrize("status, body, error", [
@@ -431,19 +477,28 @@ def test_request_and_answer(tmp_path, monkeypatch):
     (503, "The model is overloaded", Busy),
     (400, "no such model for the key very-secret", SystemExit),
 ])
-def test_errors_of_the_api(monkeypatch, status, body, error):
+def test_errors_of_the_host(monkeypatch, status, body, error):
     monkeypatch.setenv(client.KEY, "very-secret")
     monkeypatch.setattr(client.requests, "post", lambda *_, **__: Response(status, body))
     with pytest.raises(error, match=str(status)) as e:
-        client.chat(load_config(CONFIG)["models"]["fast"], "rules", "message")
+        client.chat(HOST, "rules", "message")
     assert "secret" not in str(e.value)
+    with pytest.raises(error, match="HTTP"):  # the same without a key
+        client.chat(HOST | {"url": "http://localhost:8080/v1/chat/completions"}, "rules", "message")
+
+
+def test_answer_that_llama_cpp_cannot_read(monkeypatch):
+    error = "The model produced output that does not match the expected peg-gemma4 format"
+    monkeypatch.setattr(client.requests, "post", lambda *_, **__: Response(
+        500, {"error": {"code": 500, "message": error, "type": "server_error"}}))
+    answer = client.chat(load_config(CONFIG)["models"]["fast"], "rules", "message")
+    assert answer["stop"] == "format" and client.parse(answer) is None
 
 
 def test_no_answer_in_time_is_busy(monkeypatch):
     def post(*_, **__):
         raise client.requests.Timeout
 
-    monkeypatch.setenv(client.KEY, "very-secret")
     monkeypatch.setattr(client.requests, "post", post)
     with pytest.raises(Busy, match="Timeout"):
         client.chat(load_config(CONFIG)["models"]["fast"], "rules", "message")
@@ -461,7 +516,6 @@ def test_settings_of_one_model(monkeypatch):
 
 
 def test_blocked_question_is_an_unusable_answer(monkeypatch):
-    monkeypatch.setenv(client.KEY, "very-secret")
     monkeypatch.setattr(client.requests, "post", lambda *_, **__: Response(200, {"choices": []}))
     answer = client.chat(load_config(CONFIG)["models"]["fast"], "rules", "message")
     assert answer["stop"] == "blocked" and client.parse(answer) is None

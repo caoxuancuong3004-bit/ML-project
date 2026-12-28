@@ -10,27 +10,25 @@ bands: [0.025, 0.05, 0.075]   # share of validation messages just below the thre
                               # misses, for a third more questions
 neighbours: 8               # examples in the `retrieved` prompt
 
-# Two open models (Apache 2.0) on Google's free API. To use another host, or Ollama on your own
-# computer, change `url`, `id` and `request`: any host that understands the OpenAI format works.
+# One open model (Apache 2.0) in two modes, on a server of our own: llama.cpp on a free GPU
+# (notebooks/colab_llm.ipynb). Any host that understands the OpenAI format works: change `url`, `id`
+# and `request`. For a free API add its limits: `per_minute: {requests: 30, input_tokens: 16000}`.
 models:
-  fast:                     # 26 billion weights, of which 4 billion work on each token
-    id: gemma-4-26b-a4b-it
-    url: https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
-    request: {reasoning_effort: minimal, temperature: 0, max_tokens: 1000}   # answers at once
-    per_minute: {requests: 30, input_tokens: 16000}   # limits of the free API, 2026-12-26
-    usd_per_mtok: {input: 0.13, output: 0.40}         # price at Amazon Bedrock, 2026-12-26
+  fast: &gemma              # answers at once. 26 billion weights, 4 billion of them for each token
+    id: gemma-4-26b-a4b-it-qat-ud-q4_k_xl       # made by Google to work with 4 bits per weight
+    url: http://127.0.0.1:8080/v1/chat/completions
+    request: {chat_template_kwargs: {enable_thinking: false}, temperature: 0, max_tokens: 1000}
+    usd_per_mtok: {input: 0.13, output: 0.40}   # the full model at Amazon Bedrock, 2026-12-26
     prompts: [zero, fixed, retrieved]
-  thorough:                 # 31 billion weights, all used; thinks before it answers
-    id: gemma-4-31b-it
-    url: https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
-    system_start: "<|think|>\n"   # with a system prompt, Gemma 4 thinks only if it starts so
-    request: {reasoning_effort: high, response_format: null, max_tokens: 8000}   # a fixed format
-    per_minute: {requests: 30, input_tokens: 16000}   # would leave no room for thinking; sampling
-    usd_per_mtok: {input: 0.14, output: 0.40}         # as Google advises for this mode (default)
-    prompts: [zero]               # the others would take this model another day on the free API
+  thorough:                 # thinks first. No fixed format, which would leave no room for that, and
+    <<: *gemma              # the sampling that Google advises
+    request: {chat_template_kwargs: {enable_thinking: true}, response_format: null,
+              temperature: 1, top_p: 0.95, top_k: 64, min_p: 0, max_tokens: 4000}
+    prompts: [zero]         # the others would need the free GPU for hours more
+at_once: 2                  # questions at the same time, as many as the server has slots
 
-alone: fast                 # reads every message, with the rules only; the other model would take
-                            # days on the free API
+alone: fast                 # reads every message, with the rules only
+
 # Tests of the chosen second stage
 testsets: [nodiac, obf, homoglyph, homoglyph_mapped]   # src.perturb.make_testsets
 repeats: 2                  # ask the same test questions this many times in all

@@ -2,7 +2,7 @@
 
 Owner: Cường
 Usage: python -m src.llm.run              # from the stored answers; never asks anything
-       python -m src.llm.run --dry-run    # only the number of questions, the hours and the cost
+       python -m src.llm.run --dry-run    # only the number of questions and the cost
        python -m src.llm.run --ask        # ask what is missing; stop and go on whenever you like
        python -m src.llm.run --dry-run --set models.thorough=null     # leave one model out
 
@@ -30,7 +30,7 @@ from src.common.io import read_json, write_json, write_jsonl
 from src.eval.metrics import mean_std
 from src.train import _git_hash, _who, append_run, load_config
 
-from .client import KEY, TOKENS, Busy, Question, UsedUp, usd
+from .client import TOKENS, Busy, Question, UsedUp, usd
 from .evaluate import (
     GENUINE,
     SCAM_NO_LINK,
@@ -51,28 +51,26 @@ SHARES = (0, .025, .05, .075, .1, .15, .2, .25, .3, .4, .5, 1)  # for `more_to_t
 
 # ================================================================= the plan ===
 
-def plan(exp: Experiment, ask: bool, workers: int) -> list[Question] | None:
+def plan(exp: Experiment, ask: bool) -> list[Question] | None:
     """Print what every step asks and, if wanted, ask it. Returns all questions once every one of
     them has an answer."""
-    print(f"{'step':<42}{'questions':>10}{'stored':>8}{'to ask':>8}{'hours':>7}")
+    print(f"{'step':<42}{'questions':>10}{'stored':>8}{'to ask':>8}")
     everything, open_, spare = [], [], exp.every_message()
     for name, questions in exp.stages():
         everything += questions
         missing, n = exp.answers.missing(questions), len({exp.answers.key(q) for q in questions})
-        hours, _ = exp.answers.estimate(missing)
-        print(f"{name:<42}{n:>10,}{n - len(missing):>8,}{len(missing):>8,}{hours:>7.1f}",
-              flush=True)
+        print(f"{name:<42}{n:>10,}{n - len(missing):>8,}{len(missing):>8,}", flush=True)
         if ask:
-            exp.answers.ask(missing, workers, spare)
+            exp.answers.ask(missing, exp.cfg["at_once"], spare)
         else:
             open_ += missing
     open_ = exp.answers.missing(open_)  # a question can belong to two steps
     if not open_:
         return everything
     hours, cost = exp.answers.estimate(open_)
-    print(f"Still to ask: {len(open_):,} questions, at least {hours:.1f} hours within the limits "
-          f"of the free API,\nand longer when it is busy, because refused questions count too. "
-          f"Cost: 0 USD there, about {cost:.2f} USD at a paid host.")
+    limits = f", at least {hours:.1f} hours within the limits of the host" if hours else ""
+    print(f"Still to ask: {len(open_):,} questions{limits}. At a paid host they would cost about "
+          f"{cost:.2f} USD.")
     if not exp.trials:
         print("The three steps in the middle depend on what the validation answers will choose. "
               "Until then they are counted\nwith the model and prompt that take longest.")
@@ -181,7 +179,7 @@ def without_pilot(exp: Experiment, group, flags: dict) -> dict:
 
 
 def answers_used(exp: Experiment, questions: list[Question]) -> dict:
-    """How many answers the report rests on, what they cost, how often the API refused a question
+    """How many answers the report rests on, what they cost, how often the host refused a question
     because it was busy, and how many answers could not be used."""
     lines = {exp.answers.key(q): (q.model, exp.answers.get(q)) for q in questions}.values()
     out = {"first": min(a["at"] for _, a in lines), "last": max(a["at"] for _, a in lines)}
@@ -369,17 +367,16 @@ def log_runs(exp: Experiment, r: dict, config: str, runs_csv: Path) -> None:
 
 
 def run(config: str = CONFIG, overrides: list[str] | dict | None = None, dry_run: bool = False,
-        ask: bool = False, workers: int = 12, cache: Path = CACHE, metrics: Path = METRICS,
+        ask: bool = False, cache: Path = CACHE, metrics: Path = METRICS,
         runs_csv: Path = paths.RUNS_CSV) -> dict | None:
     exp = Experiment(load_config(config, overrides), cache)
     try:
-        questions = plan(exp, ask and not dry_run, workers)
+        questions = plan(exp, ask and not dry_run)
     except (Busy, UsedUp) as e:
-        raise SystemExit(f"{e}\nThe API does not answer now. The answers so far are stored: run "
+        raise SystemExit(f"{e}\nThe LLM does not answer now. The answers so far are stored: run "
                          "the same command again later to go on.") from None
     if questions is None:
-        print(f"Nothing was asked. To get the missing answers, put an API key in the environment "
-              f"variable {KEY} and add --ask.")
+        print("Nothing was asked. Add --ask to get the missing answers (docs/LLM.md).")
     if questions is None or dry_run:
         return None
     result = rounded(report(exp, questions))
@@ -404,9 +401,8 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--set", dest="overrides", action="append", default=[], metavar="KEY=VALUE")
     ap.add_argument("--dry-run", action="store_true", help="only count the questions")
     ap.add_argument("--ask", action="store_true", help="ask what is missing")
-    ap.add_argument("--workers", type=int, default=12, help="questions per model at the same time")
     a = ap.parse_args(argv)
-    run(a.config, a.overrides, a.dry_run, a.ask, a.workers)
+    run(a.config, a.overrides, a.dry_run, a.ask)
 
 
 if __name__ == "__main__":

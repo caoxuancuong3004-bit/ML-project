@@ -38,7 +38,7 @@ MAX_SIMILARITY = 70  # rapidfuzz ratio between an example and a dataset message
 SCHEMA = {
     "type": "object",
     "properties": {
-        "reason": {"type": "string"},
+        "reason": {"type": "string", "maxLength": 300},  # now and then it never comes to an end
         "scam_type": {"type": "string", "enum": [*SCAM_TYPES, "none"]},
         "verdict": {"type": "string", "enum": ["scam", "not_scam"]},
     },
