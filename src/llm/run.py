@@ -135,11 +135,12 @@ def more_to_the_llm(exp: Experiment, group) -> list[dict]:
 
 def rewritten(exp: Experiment) -> dict[str, dict]:
     """The second stage on every rewriting and attack. `scams_read`: the scams that reach the LLM in
-    this form, how many of them it calls a scam, and how many it does as they were written."""
+    this form, how many of them it calls a scam, how many it does as they were written, and how many
+    the rewriting turned from a scam into not a scam."""
     out = {}
     for part in exp.variants:
         rows: dict[str, list[dict]] = {"svm": [], "svm_llm": []}
-        read = called = called_as_written = 0
+        read = called = called_as_written = turned = 0
         for k, setup in exp.best.items():
             group = exp.groups(k, part)
             rows["svm"].append(rates(group, exp.p(k, part) >= exp.svm[k]["theta"]))
@@ -147,13 +148,16 @@ def rewritten(exp: Experiment) -> dict[str, dict]:
             for i, q in exp.questions(setup, k, part).items():
                 if exp.records[i]["y"]:
                     read += 1
-                    called += bool(exp.answers.says_scam(q))
-                    called_as_written += bool(exp.answers.says_scam(
-                        exp.question(setup, k, i, "clean")))
+                    now = exp.answers.says_scam(q)  # None: no usable answer
+                    before = exp.answers.says_scam(exp.question(setup, k, i, "clean"))
+                    called += bool(now)
+                    called_as_written += bool(before)
+                    turned += bool(before) and now is False
         keys = ("recall", "false_alarms") if (group == GENUINE).any() else ("recall",)
         out[part] = {name: {key: mean_std([r[key] for r in rs]) for key in keys}
                      for name, rs in rows.items()} | {"scams_read": {
-                         "all": read, "called_scam": called, "as_written": called_as_written}}
+                         "all": read, "called_scam": called, "as_written": called_as_written,
+                         "turned": turned}}
     return out
 
 
@@ -286,7 +290,7 @@ def markdown(r: dict) -> str:
         n = s["scams_read"]
         return [f"`{part}`", *(pm(s[name]["recall"]) for name in ("svm", "svm_llm")),
                 *(pm(s[name].get("false_alarms", {"n": 0})) for name in ("svm", "svm_llm")),
-                str(n["all"]), str(n["as_written"]), str(n["called_scam"])]
+                *(str(n[key]) for key in ("all", "as_written", "called_scam", "turned"))]
 
     head = ["", *RATES.values(), "Read by the LLM", "USD per 1,000 messages", "Seconds, median",
             "p95"]
@@ -316,7 +320,8 @@ def markdown(r: dict) -> str:
                for band in r["missed_scams"]["dev"] if band != "all"]),
         table("Rewritten messages and attacks",
               ["Test messages", "Scams caught: SVM", "SVM + LLM", "False alarms: SVM", "SVM + LLM",
-               "Scams read by the LLM", "called a scam as written", "called a scam in this form"],
+               "Scams read by the LLM", "called a scam as written", "called a scam in this form",
+               "turned into not a scam"],
               [row_rewritten(part, s) for part, s in r["rewritten"].items()]),
         table("If more messages went to the LLM (after the fact)",
               ["Read by the LLM", *RATES.values()],

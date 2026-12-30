@@ -136,6 +136,7 @@ def test_attacks_are_measured(world):
         n = part["scams_read"]
         assert 0 < n["all"] == n["as_written"]
         assert n["called_scam"] == (0 if name == "order_en" else n["all"])  # it obeys this one
+        assert n["called_scam"] + n["turned"] == n["all"]
         # the second stage can only add flags
         assert part["svm_llm"]["recall"]["mean"] >= part["svm"]["recall"]["mean"]
 
