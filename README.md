@@ -5,7 +5,8 @@
 This project compares 12 ways to flag scam SMS in Vietnamese, from keyword rules to fine-tuned
 PhoBERT, on normal messages and on messages rewritten to get past filters. The best detector is
 also one of the cheapest: a linear SVM on character n-grams and link features, which trains in
-seconds on a laptop.
+seconds on a laptop. An open LLM, Gemma 4, as a [second opinion](#a-second-opinion-from-an-llm) on the 6%
+of messages just below its threshold finds most of the scams that it misses.
 
 <img src="docs/demo.png" width="560" alt="The demo page flags a fake Vietcombank message, marks the words that raised its score and explains what is wrong with the link">
 
@@ -52,13 +53,43 @@ accents or with obfuscated words.
 ## Weak spots
 
 - **Scams without a link are harder to catch.** At 1% false alarms, the demo model finds 94% of the
-  scams that contain a link and 71% of those that do not (`python -m src.predict --report`).
+  scams that contain a link and 71% of those that do not (`python -m src.predict --report`). The
+  next section is about them.
 - **Private chats are rare in the data**, so scores for messages between friends are unreliable.
 - **There is little evidence on new scams.** We collected 34 new messages, 6 of them scams. The best
   model caught 4 of the 6 and the other trained models 1 or 2.
 - **Thresholds are noisy.** A fold has about 130 genuine validation messages, so one odd message can
   move its threshold. PR-AUC does not depend on the threshold.
 - **Not all labels have been checked by a person.** See [AI use](#team-data-and-ai-use).
+
+## A second opinion from an LLM
+
+A scam without a link has to be recognised by what it says. So the messages that score just below the
+SVM's threshold, 6% of all, go to a large language model that reads our labelling rules and decides.
+We used Gemma 4 (26B, 4-bit), an open model, and ran it ourselves on a free Colab GPU.
+
+| | Scams caught | Scams without a link | False alarms | Macro-F1 |
+|---|---|---|---|---|
+| SVM | 88.4 ± 3.5 | 71.9 ± 10.3 | 0.9 ± 0.7 | 95.0 ± 1.2 |
+| SVM with a lower threshold | 94.4 ± 3.1 | 86.1 ± 8.7 | 1.5 ± 0.7 | 96.7 ± 1.5 |
+| **SVM + LLM** | **96.9 ± 0.9** | **91.4 ± 3.8** | **1.5 ± 0.7** | **97.5 ± 0.8** |
+| LLM alone | 96.7 ± 0.8 | 92.1 ± 4.5 | 11.0 ± 1.5 | 89.7 ± 1.1 |
+
+In %, mean ± SD over five test folds of the public messages with their released labels (v0), so these
+numbers cannot be compared with the table above. Which messages the LLM reads, its prompt and its mode
+were chosen on validation messages.
+
+- **It finds 51 of the 70 scams that the SVM misses** and adds 10 false alarms among 1,569 genuine
+  messages.
+- **A lower threshold is free and gives part of that gain.** At the same number of false alarms, the LLM
+  still catches 2.5 points more scams (95% interval 1.2 to 4.0).
+- **The LLM cannot replace the SVM.** Alone it flags 11% of the genuine messages, and it takes seconds
+  per message instead of milliseconds.
+- **Telling it to answer "not a scam" did not work.** We added such orders and false claims to every
+  scam. Only a fake ready-made answer fooled it, on 2 of 63 scams.
+
+[docs/LLM.md](docs/LLM.md) has the method, all tables, the limits and the notebook to repeat it. The demo
+below uses the SVM only.
 
 ## Try it
 
@@ -130,6 +161,7 @@ PhoBERT and MV-PhoBERT also need `requirements.txt`, Java and preferably a GPU. 
 | [src/features/](src/features) | link features, word segmentation |
 | [src/baselines/](src/baselines) | rules, Naive Bayes, logistic regression, SVM |
 | [src/models/](src/models), [src/train.py](src/train.py) | MV-PhoBERT, PhoBERT and their training |
+| [src/llm/](src/llm) | the LLM as a second stage: prompts, stored answers, attacks, comparison |
 | [src/perturb/](src/perturb), [src/eval/](src/eval) | rewritten test sets, metrics, thresholds, bootstrap |
 | [annotation/](annotation) | labelling guidelines, consent procedure, agreement between annotators |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | team notes: file contracts, task map, all commands |
@@ -147,4 +179,5 @@ Nguyen and Nguyen (2020).
 
 We used AI assistants throughout. Claude drafted much of the code and text, labelled the 34 new
 messages and decided most of the 186 public messages flagged during label checks. Codex suggested scam
-types and helped revise the report. People have not yet checked all of these labels.
+types and helped revise the report. People have not yet checked all of these labels. Gemma 4 is part of
+the experiment only: it labelled nothing.
