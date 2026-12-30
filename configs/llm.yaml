@@ -1,0 +1,35 @@
+# LLM second stage: an LLM reads the messages the SVM is unsure about. Owner: Cường
+# Run: python -m src.llm.run   (docs/LLM.md)
+split: cv5
+version: v0                 # released labels; v1 cannot judge an LLM yet (docs/LLM.md)
+max_fpr: 0.01               # the SVM's threshold: at most 1% false alarms on validation messages
+
+# Second stage. Band, prompt and model are chosen in every fold on its validation messages.
+bands: [0.025, 0.05, 0.075]   # share of validation messages just below the threshold. 10% would
+                              # hold 272 instead of 260 of the 305 validation scams that the SVM
+                              # misses, for a third more questions
+neighbours: 8               # examples in the `retrieved` prompt
+
+# One open model (Apache 2.0) in two modes, on a server of our own: llama.cpp on a free GPU
+# (notebooks/colab_llm.ipynb). Any host that understands the OpenAI format works: change `url`, `id`
+# and `request`. For a free API add its limits: `per_minute: {requests: 30, input_tokens: 16000}`.
+models:
+  fast: &gemma              # answers at once. 26 billion weights, 4 billion of them for each token
+    id: gemma-4-26b-a4b-it-qat-ud-q4_k_xl       # made by Google to work with 4 bits per weight
+    url: http://127.0.0.1:18765/v1/chat/completions
+    request: {chat_template_kwargs: {enable_thinking: false}, temperature: 0, max_tokens: 1000}
+    usd_per_mtok: {input: 0.13, output: 0.40}   # the full model at Amazon Bedrock, 2026-12-26
+    prompts: [zero, fixed, retrieved]
+  thorough:                 # thinks first. No fixed format, which would leave no room for that, and
+    <<: *gemma              # the sampling that Google advises
+    request: {chat_template_kwargs: {enable_thinking: true}, response_format: null,
+              temperature: 1, top_p: 0.95, top_k: 64, min_p: 0, max_tokens: 4000}
+    prompts: [zero]         # the others would need the free GPU for hours more
+at_once: 2                  # questions at the same time, as many as the server has slots
+
+alone: fast                 # reads every message, with the rules only
+
+# Tests of the chosen second stage
+testsets: [nodiac, obf, homoglyph, homoglyph_mapped]   # src.perturb.make_testsets
+repeats: 2                  # ask the same test questions this many times in all
+bootstrap: 10000

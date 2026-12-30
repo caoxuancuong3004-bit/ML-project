@@ -193,3 +193,18 @@ date,who,git_hash,model,config,split,fold,seed,val_macro_f1,test_macro_f1,notes
 2026-12-21,Do Dinh Phuc,e024120,svm_char_url_aug,configs/baselines.yaml,cv5,3,42,0.9466,0.8965,theta=0.6626 theta_source=val target=y augment=1 copy
 2026-12-21,Do Dinh Phuc,e024120,svm_char_url_aug,configs/baselines.yaml,cv5,4,42,0.9474,0.9576,theta=0.5764 theta_source=val target=y augment=1 copy
 2026-12-21,Do Dinh Phuc,e024120,svm_char_url_aug,configs/baselines.yaml,cross_source,0,42,0.9571,0.8828,theta=0.5472 theta_source=val target=y augment=1 copy
+2026-12-30,caoxuancuong3004,90187ba,svm_char_url_aug,configs/llm.yaml,cv5,0,42,0.9317,0.9553,data=v0 theta=0.5882 theta_source=oof fit=train+val
+2026-12-30,caoxuancuong3004,90187ba,svm_llm,configs/llm.yaml,cv5,0,42,0.9721,0.9827,data=v0 theta=0.5882 theta_source=oof fit=train+val llm=gemma-4-26b-a4b-it-qat-ud-q4_k_xl setup=thorough prompt=zero-70899259 band=0.075
+2026-12-30,caoxuancuong3004,90187ba,llm_alone,configs/llm.yaml,cv5,0,42,0.8963,0.9012,data=v0 llm=gemma-4-26b-a4b-it-qat-ud-q4_k_xl setup=fast prompt=zero-70899259
+2026-12-30,caoxuancuong3004,90187ba,svm_char_url_aug,configs/llm.yaml,cv5,1,42,0.9521,0.9595,data=v0 theta=0.5625 theta_source=oof fit=train+val
+2026-12-30,caoxuancuong3004,90187ba,svm_llm,configs/llm.yaml,cv5,1,42,0.9800,0.9687,data=v0 theta=0.5625 theta_source=oof fit=train+val llm=gemma-4-26b-a4b-it-qat-ud-q4_k_xl setup=fast prompt=retrieved-6a62acd8 band=0.05
+2026-12-30,caoxuancuong3004,90187ba,llm_alone,configs/llm.yaml,cv5,1,42,0.9020,0.8787,data=v0 llm=gemma-4-26b-a4b-it-qat-ud-q4_k_xl setup=fast prompt=zero-70899259
+2026-12-30,caoxuancuong3004,90187ba,svm_char_url_aug,configs/llm.yaml,cv5,2,42,0.9475,0.9339,data=v0 theta=0.5626 theta_source=oof fit=train+val
+2026-12-30,caoxuancuong3004,90187ba,svm_llm,configs/llm.yaml,cv5,2,42,0.9765,0.9715,data=v0 theta=0.5626 theta_source=oof fit=train+val llm=gemma-4-26b-a4b-it-qat-ud-q4_k_xl setup=fast prompt=fixed-3e9b57e2 band=0.075
+2026-12-30,caoxuancuong3004,90187ba,llm_alone,configs/llm.yaml,cv5,2,42,0.8977,0.8955,data=v0 llm=gemma-4-26b-a4b-it-qat-ud-q4_k_xl setup=fast prompt=zero-70899259
+2026-12-30,caoxuancuong3004,90187ba,svm_char_url_aug,configs/llm.yaml,cv5,3,42,0.9482,0.9619,data=v0 theta=0.5589 theta_source=oof fit=train+val
+2026-12-30,caoxuancuong3004,90187ba,svm_llm,configs/llm.yaml,cv5,3,42,0.9742,0.9857,data=v0 theta=0.5589 theta_source=oof fit=train+val llm=gemma-4-26b-a4b-it-qat-ud-q4_k_xl setup=thorough prompt=zero-70899259 band=0.075
+2026-12-30,caoxuancuong3004,90187ba,llm_alone,configs/llm.yaml,cv5,3,42,0.8950,0.9062,data=v0 llm=gemma-4-26b-a4b-it-qat-ud-q4_k_xl setup=fast prompt=zero-70899259
+2026-12-30,caoxuancuong3004,90187ba,svm_char_url_aug,configs/llm.yaml,cv5,4,42,0.9521,0.9408,data=v0 theta=0.5639 theta_source=oof fit=train+val
+2026-12-30,caoxuancuong3004,90187ba,svm_llm,configs/llm.yaml,cv5,4,42,0.9772,0.9684,data=v0 theta=0.5639 theta_source=oof fit=train+val llm=gemma-4-26b-a4b-it-qat-ud-q4_k_xl setup=thorough prompt=zero-70899259 band=0.075
+2026-12-30,caoxuancuong3004,90187ba,llm_alone,configs/llm.yaml,cv5,4,42,0.8954,0.9049,data=v0 llm=gemma-4-26b-a4b-it-qat-ud-q4_k_xl setup=fast prompt=zero-70899259

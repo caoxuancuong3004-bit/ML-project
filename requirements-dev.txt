@@ -9,5 +9,6 @@ tqdm>=4.66
 datasketch>=1.6
 tldextract>=5.1
 rapidfuzz>=3.6
+requests>=2.32
 pytest>=8.0
 ruff>=0.4
